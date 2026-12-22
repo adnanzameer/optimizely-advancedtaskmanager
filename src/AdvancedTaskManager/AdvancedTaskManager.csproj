@@ -1,11 +1,11 @@
-<Project Sdk="Microsoft.NET.Sdk.Razor">
+﻿<Project Sdk="Microsoft.NET.Sdk.Razor">
   <PropertyGroup>
 	<TargetFramework>net10.0</TargetFramework>
 	<AddRazorSupportForMvc>true</AddRazorSupportForMvc>
 	<PackageId>AdvancedTaskManager</PackageId>
 	<Title>Advanced Task Manager</Title>
 	<GeneratePackageOnBuild>true</GeneratePackageOnBuild>
-	<version>4.1.0</version>
+	<version>4.2.0</version>
 	<Authors>Adnan Zameer</Authors>
 	<Company>Adnan Zameer</Company>
 	<PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
