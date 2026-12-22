@@ -20,11 +20,25 @@
     <script>
         // Antiforgery token for the fetch() calls made by the page scripts.
         window.atmCsrf = @Json.Serialize(new { header = csrf.HeaderName ?? "RequestVerificationToken", token = csrf.RequestToken });
+        // Works with ASP.NET Identity and Opti ID. When the sign-in has expired:
+        // - cookie authentication answers an AJAX request with 401 (because of X-Requested-With),
+        // - Opti ID (OpenID Connect) redirects to its sign-in page on another domain, which shows up as an "opaqueredirect".
+        // Both are turned into a clear "please reload" message instead of a confusing network error.
+        window.atmSessionExpiredMessage = "Your sign-in has expired. Reload the page to sign in again.";
         window.atmFetch = function (url, options) {
             options = options || {};
-            options.headers = Object.assign({}, options.headers, { [window.atmCsrf.header]: window.atmCsrf.token });
+            options.headers = Object.assign({ "X-Requested-With": "XMLHttpRequest" }, options.headers, { [window.atmCsrf.header]: window.atmCsrf.token });
             options.credentials = "same-origin";
-            return fetch(url, options);
+            options.redirect = "manual";
+            return fetch(url, options).then(function (response) {
+                if (response.type === "opaqueredirect" || response.status === 401) {
+                    alert(window.atmSessionExpiredMessage);
+                    var error = new Error(window.atmSessionExpiredMessage);
+                    error.sessionExpired = true;
+                    throw error;
+                }
+                return response;
+            });
         };
     </script>
     <link href="/_content/AdvancedTaskManager/css/dashboard.css" rel="stylesheet">

@@ -29,7 +29,11 @@ namespace AdvancedTaskManager.Features.AdvancedTask
         public string Type { get; set; }
         public DateTime? DateTime { get; set; }
         public DateTime? Deadline { get; set; }
+        /// <summary>The CMS user name that started the approval (an e-mail address under Opti ID).</summary>
         public string StartedBy { get; set; }
+
+        /// <summary>Friendly name for <see cref="StartedBy"/>; falls back to the user name.</summary>
+        public string? StartedByDisplayName { get; set; }
         public string WarningColor { get; set; }
         public bool NotificationUnread { get; set; }
         public bool CanUserPublish { get; set; }

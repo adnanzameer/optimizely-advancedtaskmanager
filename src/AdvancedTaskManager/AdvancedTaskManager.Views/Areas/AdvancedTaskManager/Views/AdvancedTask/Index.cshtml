@@ -17,6 +17,15 @@
             </div>
         }
 
+        @if (Model.ShowOrphanCleanup)
+        {
+            <div class="alert alert-secondary d-flex flex-wrap align-items-center gap-2" role="alert" id="atmCleanupBox">
+                <span>EPiServer.ChangeApproval is not installed. Leftover change approval tasks can be aborted here.</span>
+                <button type="button" class="btn btn-sm btn-outline-danger" id="atmCleanupButton">Abort leftover change approval tasks</button>
+                <span id="atmCleanupResult" role="status"></span>
+            </div>
+        }
+
         <div class="card">
             <div class="card-body">
                 <nav class="navbar flex-wrap gap-2">
@@ -242,7 +251,7 @@
                                     title="@contentTask.DateTime?.ToString(Model.DateTimeFormatUserFriendly)">
                                     @contentTask.DateTime?.ToString(Model.DateTimeFormat)
                                 </td>
-                                <td>@contentTask.StartedBy</td>
+                                <td title="@contentTask.StartedBy">@(string.IsNullOrEmpty(contentTask.StartedByDisplayName) ? contentTask.StartedBy : contentTask.StartedByDisplayName)</td>
                                 @if (Model.AddContentApprovalDeadlineProperty)
                                 {
                                     <td class="@contentTask.WarningColor"
@@ -630,6 +639,7 @@
         })
         .catch(function (error) {
             console.error('Error:', error);
+            if (error && error.sessionExpired) return;
             alert('The request failed. Nothing may have been approved, please reload the page and check.');
         });
 
@@ -787,7 +797,7 @@
         depTreeLoaded = true;
         var wrapper = document.getElementById('depTreeWrapper');
         if (!wrapper) return;
-        fetch('@url/getrootpages')
+        atmFetch('@url/getrootpages')
             .then(function (r) { if (!r.ok) throw new Error(); return r.json(); })
             .then(function (roots) {
                 wrapper.innerHTML = '';
@@ -806,7 +816,7 @@
         if (!container) return;
         var lang = new URLSearchParams(window.location.search).get('language') || '';
         var qs = 'parentId=' + parentId + (lang ? '&language=' + encodeURIComponent(lang) : '');
-        fetch('@url/getpagechildren?' + qs)
+        atmFetch('@url/getpagechildren?' + qs)
             .then(function (r) { if (!r.ok) throw new Error(); return r.json(); })
             .then(function (items) {
                 container.innerHTML = '';
@@ -943,8 +953,8 @@
                 resultEl.className = 'ms-3 small text-warning';
             }
         })
-        .catch(function () {
-            resultEl.textContent = 'An error occurred. Please try again.';
+        .catch(function (error) {
+            resultEl.textContent = error && error.sessionExpired ? window.atmSessionExpiredMessage : 'An error occurred. Please try again.';
             resultEl.className = 'ms-3 small text-danger';
         })
         .finally(function () {
@@ -1008,3 +1018,33 @@
         }
     });
 </script>
+
+@if (Model.ShowOrphanCleanup)
+{
+    <script type="text/javascript">
+        (function () {
+            var button = document.getElementById("atmCleanupButton");
+            var result = document.getElementById("atmCleanupResult");
+            if (!button) return;
+
+            button.addEventListener("click", function () {
+                if (!confirm("Abort all in-review change approval tasks? This cannot be undone.")) return;
+
+                button.disabled = true;
+                result.textContent = "Working...";
+
+                atmFetch('@url/cleanupchangeapprovaltasks', { method: 'POST' })
+                    .then(function (response) {
+                        return response.json().then(function (body) { return { ok: response.ok, body: body }; });
+                    })
+                    .then(function (r) {
+                        result.textContent = r.ok
+                            ? "Aborted " + r.body.aborted + " task(s)."
+                            : (r.body && r.body.message) || "The cleanup failed.";
+                    })
+                    .catch(function (error) { result.textContent = error && error.sessionExpired ? window.atmSessionExpiredMessage : "The cleanup failed."; })
+                    .finally(function () { button.disabled = false; });
+            });
+        })();
+    </script>
+}

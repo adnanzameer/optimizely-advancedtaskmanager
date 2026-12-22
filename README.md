@@ -77,33 +77,48 @@ The settings specified in the `appsettings.json` file will take precedence over 
 
 This solution incorporates an implementation of the `IMenuProvider`, guaranteeing the inclusion of the Advanced Task Manager administration pages in the CMS Admin menu titled `Adv. Task Manager.` No additional action is required, as Optimizely CMS will automatically scan and activate all instances of the `IMenuProvider`.
 
-### Restricting Access to the Admin UI
+### Authentication: with or without Opti ID
 
-By default, access to the Admin UI is limited to users with the `Administrators` role. The solution enhances this by granting access to the `Adv. Task Manager menu` for specific roles, including `CmsAdmins`, `Administrator`, `WebAdmins`, `WebEditors`, and `CMSEditors`. You have the flexibility to configure your authorization policy when registering the AdvancedTaskManager handler.
+The add-on works with [Opti ID](https://docs.optimizely.com/opti-id/docs/configure-opti-id-for-cms-13), with ASP.NET Identity, and with mixed setups (Opti ID for editors, ASP.NET Identity for site visitors). No add-on specific configuration is needed in any of them.
 
-Example:
+**Who can open the add-on**
+
+Access follows the roles CMS itself uses for the edit and admin UI, `EditRoles` and `AdminRoles` in `CmsPolicyOptions` (by default the virtual roles `CmsEditors` and `CmsAdmins`). The legacy groups `WebEditors`, `WebAdmins` and `Administrators` are also accepted.
+
+| Setup | Editors (can open the add-on) | Administrators (admin-only features) |
+|---|---|---|
+| Opti ID | `Content Editors`, `Content Admins` (mapped by Opti ID to `CmsEditors` / `CmsAdmins`) | `Content Admins` |
+| ASP.NET Identity | Groups mapped to `CmsEditors` / `CmsAdmins`, plus `WebEditors`, `WebAdmins`, `Administrators` | Groups mapped to `CmsAdmins`, plus `WebAdmins`, `Administrators` |
+
+If you changed `EditRoles` or `AdminRoles` (for example in `appsettings.json` under `EPiServer:Cms`), the add-on uses your values. Administrators can approve any task and see the cleanup of orphaned change approval tasks. Everyone else needs **Administer** access to the content to force approve it (see [Who Can Approve](#who-can-approve)).
+
+**Where it lives**
+
+The add-on is a protected module, so open it from the **Adv. Task Manager** menu instead of bookmarking a fixed URL. Its address follows the protected modules root path, which Opti ID changes:
+
+- Without Opti ID: `/Optimizely/AdvancedTaskManager/...`
+- With Opti ID: `/ui/AdvancedTaskManager/...`
+
+Opti ID automatically authenticates every request under the protected modules path, so you do not need `OptimizelyIdentityOptions.AdditionalPaths` or `AddAuthenticationSchemes(...)` for the add-on. If an older setup added `policy.AddAuthenticationSchemes(OptimizelyIdentityDefaults.SchemeName)`, you can remove it; it does no harm.
+
+**Things to check with Opti ID**
+
+- **Synchronize users and roles.** Use the **User Synchronization** tool in Settings. CMS needs the synchronized users and roles for approval reviewers and access rights, and the add-on uses them to show display names instead of e-mail addresses in the *Started by* column.
+- **Mixed mode (ASP.NET Identity for visitors, Opti ID for editors).** Follow [Use Opti ID with a separate site-visitor authentication scheme](https://docs.optimizely.com/cms-13/docs/use-opti-id-with-separate-visitor-authentication). Register `AddCmsAspNetIdentity<TUser>()` before `AddOptimizelyIdentity()`, remove your own `CmsEditors` / `CmsAdmins` mappings, and combine the `SecurityEntityProvider`s so CMS can resolve Opti ID reviewers' roles. The [sandbox](#sandbox-app) shows a working example.
+- **Expired sign-in.** If the sign-in expires while the page is open, actions show *"Your sign-in has expired. Reload the page to sign in again."* instead of failing silently. This works for both Opti ID and cookie authentication.
+
+**Custom access policy**
+
+To limit the add-on to specific roles, pass your own policy. It replaces the default:
 
 ```C#
 services.AddAdvancedTaskManager(o => { },
     policy =>
     {
-        policy.RequireRole("MyRole");
+        // For example: administrators only (Content Admins in Opti ID)
+        policy.RequireRole(Roles.CmsAdmins);
     });
 ```
-
-### Enabling Optimizely Opti ID Authentication
-
-To integrate Optimizely Opti ID for authentication within your Optimizely CMS and other Optimizely One applications, it's necessary to define the `configurePolicy` for this module during your application startup. This involves a straightforward step of incorporating `policy.AddAuthenticationSchemes(OptimizelyIdentityDefaults.SchemeName);` into the `configurePolicy`, as illustrated in the example below.
-
-```C#
-services.AddAdvancedTaskManager(o => { },
-    policy =>
-    {
-        policy.RequireRole("MyRole");
-        policy.AddAuthenticationSchemes(OptimizelyIdentityDefaults.SchemeName);
-    });
-```
-
  ## Overview
 Presently, the User notifications and Tasks (Awaiting Review) are disjointed, offering only fundamental information and limited control to the editors.
 
@@ -319,7 +334,7 @@ The tool gives editors an option to sort through all the tasks with status Await
 
 ### Cleaning up orphaned change approval tasks
 
-If the `EPiServer.ChangeApproval` package is removed, its in-review tasks stay behind. Opening the Change Approval page never changes anything. To abort those tasks, set `DeleteChangeApprovalTasks` to `true` and, as an administrator, send an antiforgery-protected `POST` to `<module url>/advancedtask/cleanupchangeapprovaltasks`. The call is refused while the package is installed.
+If the `EPiServer.ChangeApproval` package is removed, its in-review tasks stay behind. Opening the Change Approval page never changes anything. To abort those tasks, set `DeleteChangeApprovalTasks` to `true` and, as an administrator, use the **Abort leftover change approval tasks** button on the Content Approval page. It is shown only when the package is missing. The button sends an antiforgery-protected `POST` to `<module url>/AdvancedTask/CleanupChangeApprovalTasks`, where `<module url>` is `/Optimizely/AdvancedTaskManager` without Opti ID and `/ui/AdvancedTaskManager` with it. The call is refused while the package is installed.
 
 ## Information for Change Approval Tasks *(CMS 12 only)*
 
@@ -347,6 +362,23 @@ There are four types of Change approval tasks:
 
 # Sandbox App
 The sandbox application serves as a testing polygon for evaluating new features and addressing bug fixes in the package.
+
+## Running with or without Opti ID
+
+By default the sandbox signs editors in with ASP.NET Identity, using the accounts below.
+
+To try it with Opti ID, add the credentials for your CMS instance from the Opti ID Admin Center to [user secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets), so they are never committed:
+
+```
+cd sandbox/Alloy
+dotnet user-secrets set "EPiServer:Cms:OptimizelyIdentity:InstanceId" "<instance id>"
+dotnet user-secrets set "EPiServer:Cms:OptimizelyIdentity:ClientId" "<client id>"
+dotnet user-secrets set "EPiServer:Cms:OptimizelyIdentity:ClientSecret" "<client secret>"
+```
+
+When `ClientId` has a value, the sandbox starts in mixed mode. Editors sign in with Opti ID (the CMS UI moves to `/ui/cms`), site visitors keep ASP.NET Identity, and the local `CmsEditors` / `CmsAdmins` mappings are switched off. Your Opti ID user needs the `Content Editors` or `Content Admins` role for the instance. Run **User Synchronization** in Settings once after signing in. To go back, run `dotnet user-secrets clear`.
+
+## ASP.NET Identity accounts
 
 **ADMIN**
 

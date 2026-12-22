@@ -4,29 +4,39 @@ using AdvancedTaskManager.Infrastructure.Cms;
 using AdvancedTaskManager.Infrastructure.Cms.ChangeApproval;
 using AdvancedTaskManager.Infrastructure.Helpers;
 using AdvancedTaskManager.Infrastructure.Mapper;
+using AdvancedTaskManager.Infrastructure.Security;
 using EPiServer.Authorization;
 using EPiServer.Shell.Modules;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace AdvancedTaskManager.Infrastructure.Configuration
 {
     public static class ServiceCollectionExtensions
     {
-        private static readonly Action<AuthorizationPolicyBuilder> DefaultPolicy = p => p.RequireRole(Roles.Administrators, Roles.WebAdmins, Roles.CmsAdmins, Roles.WebEditors, Roles.CmsEditors);
-
+        /// <summary>
+        /// Registers the add-on. Access is granted to the CMS edit and admin roles
+        /// (<see cref="CmsPolicyOptions.EditRoles"/> and <see cref="CmsPolicyOptions.AdminRoles"/>), so it works the same
+        /// with ASP.NET Identity, Opti ID or any other identity provider.
+        /// </summary>
         public static IServiceCollection AddAdvancedTaskManager(this IServiceCollection services)
         {
-            return AddAdvancedTaskManager(services, _ => { }, DefaultPolicy);
+            return AddAdvancedTaskManager(services, _ => { }, null);
         }
 
+        /// <inheritdoc cref="AddAdvancedTaskManager(IServiceCollection)"/>
         public static IServiceCollection AddAdvancedTaskManager(this IServiceCollection services, Action<AdvancedTaskManagerOptions> setupAction)
         {
-            return AddAdvancedTaskManager(services, setupAction, DefaultPolicy);
+            return AddAdvancedTaskManager(services, setupAction, null);
         }
 
-        public static IServiceCollection AddAdvancedTaskManager(this IServiceCollection services, Action<AdvancedTaskManagerOptions> setupAction, Action<AuthorizationPolicyBuilder> configurePolicy)
+        /// <summary>
+        /// Registers the add-on with a custom authorization policy. Pass <c>null</c> for <paramref name="configurePolicy"/>
+        /// to use the default policy based on the CMS edit and admin roles.
+        /// </summary>
+        public static IServiceCollection AddAdvancedTaskManager(this IServiceCollection services, Action<AdvancedTaskManagerOptions> setupAction, Action<AuthorizationPolicyBuilder>? configurePolicy)
         {
             services.AddTransient<IUIHelper, UIHelper>();
             services.AddTransient<IChangeTaskHelper, ChangeTaskHelper>();
@@ -41,6 +51,8 @@ namespace AdvancedTaskManager.Infrastructure.Configuration
             services.AddTransient<IApprovalCommandRepositoryBase, ApprovalCommandRepositoryBase>();
             services.AddTransient<INotificationHandler, NotificationHandler>();
 
+            // The module is served from the protected modules path. Opti ID automatically authenticates every request
+            // under that path, so no extra Opti ID configuration (such as AdditionalPaths) is needed for the add-on.
             services.Configure<ProtectedModuleOptions>(
                 pm =>
                 {
@@ -56,10 +68,21 @@ namespace AdvancedTaskManager.Infrastructure.Configuration
                 configuration.GetSection("AdvancedTaskManager").Bind(options);
             });
 
-            services.AddAuthorization(options =>
+            services.AddAuthorization();
+
+            if (configurePolicy != null)
             {
-                options.AddPolicy(Constants.PolicyName, configurePolicy);
-            });
+                services.Configure<AuthorizationOptions>(options => options.AddPolicy(Constants.PolicyName, configurePolicy));
+            }
+            else
+            {
+                // Resolved when the policy is first needed, so it follows the site's CMS role configuration
+                // (including the Opti ID role mapping) instead of a hard-coded list of group names.
+                services.AddOptions<AuthorizationOptions>()
+                    .Configure<IOptions<CmsPolicyOptions>>((options, cmsPolicyOptions) =>
+                        options.AddPolicy(Constants.PolicyName, policy =>
+                            policy.RequireRole(AdvancedTaskManagerRoles.GetEditorRoles(cmsPolicyOptions.Value))));
+            }
 
             return services;
         }

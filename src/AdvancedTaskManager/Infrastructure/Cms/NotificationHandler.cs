@@ -7,6 +7,7 @@ using AdvancedTaskManager.Features.AdvancedTask;
 using EPiServer.Data;
 using EPiServer.Notification;
 using EPiServer.Notification.Internal;
+using AdvancedTaskManager.Infrastructure.Helpers;
 using EPiServer.Security;
 
 namespace AdvancedTaskManager.Infrastructure.Cms
@@ -33,11 +34,13 @@ namespace AdvancedTaskManager.Infrastructure.Cms
 
         private readonly IUserNotificationRepository _userNotificationRepository;
         private readonly IAsyncDatabaseExecutor _databaseExecutor;
+        private readonly IUIHelper _uiHelper;
 
-        public NotificationHandler(IUserNotificationRepository userNotificationRepository, IAsyncDatabaseExecutor databaseExecutor)
+        public NotificationHandler(IUserNotificationRepository userNotificationRepository, IAsyncDatabaseExecutor databaseExecutor, IUIHelper uiHelper)
         {
             _userNotificationRepository = userNotificationRepository;
             _databaseExecutor = databaseExecutor;
+            _uiHelper = uiHelper;
         }
 
         public async Task<ContentTask> GetNotifications(string id, ContentTask customTask, bool isContentQuery)
@@ -60,7 +63,7 @@ namespace AdvancedTaskManager.Infrastructure.Cms
 
         private async Task ApplyAsync(IReadOnlyCollection<(ContentTask Task, int Key)> items, bool isContentQuery)
         {
-            var userName = PrincipalAccessor.Current.Identity?.Name;
+            var userName = _uiHelper.CurrentUserName;
 
             foreach (var item in items)
                 item.Task.NotificationUnread = false;

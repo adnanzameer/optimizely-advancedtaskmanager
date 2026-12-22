@@ -5,7 +5,6 @@ using System.Linq;
 using System.Reflection;
 using EPiServer.Core;
 using EPiServer.Framework.Modules;
-using EPiServer.ServiceLocation;
 using EPiServer.Shell;
 using Newtonsoft.Json;
 
@@ -40,15 +39,13 @@ namespace AdvancedTaskManager.Infrastructure.Helpers
             });
         }
 
-        public static string GetEditUrl(this ContentReference contentLink)
+        public static string GetEditUrl(this ContentReference contentLink, IModuleResourceResolver resolver)
         {
-            var resolver = ServiceLocator.Current.GetInstance<IModuleResourceResolver>();
             return $"{resolver.ResolvePath("CMS", null)}#context=epi.cms.contentdata:///{contentLink}";
         }
 
-        public static string GetEditUrl(this ContentReference contentLink, string language)
+        public static string GetEditUrl(this ContentReference contentLink, string language, IModuleResourceResolver resolver)
         {
-            var resolver = ServiceLocator.Current.GetInstance<IModuleResourceResolver>();
             return $"{resolver.ResolvePath("CMS", null).TrimEnd('/')}/?language={language}#context=epi.cms.contentdata:///{contentLink}";
         }
 

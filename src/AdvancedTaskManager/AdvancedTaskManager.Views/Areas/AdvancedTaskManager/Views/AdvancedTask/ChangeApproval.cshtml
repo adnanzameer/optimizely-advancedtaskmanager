@@ -1,4 +1,4 @@
-﻿@model AdvancedTaskManager.Features.AdvancedTask.AdvancedTaskIndexViewData
+@model AdvancedTaskManager.Features.AdvancedTask.AdvancedTaskIndexViewData
 @{
     ViewBag.Title = "Advanced Task Manager";
     ViewBag.Info = "Administration of Awaiting Review Tasks of Content Approval and Change Approval.";
@@ -41,7 +41,7 @@
                             <td>@contentTask.ContentType</td>
                             <td>@contentTask.Type</td>
                             <td data-original-title="@contentTask.DateTime?.ToString(Model.DateTimeFormatUserFriendly)" data-container="body" data-toggle="tooltip" data-placement="bottom" title="@contentTask.DateTime?.ToString(Model.DateTimeFormatUserFriendly)">@contentTask.DateTime?.ToString(Model.DateTimeFormat)</td>
-                            <td>@contentTask.StartedBy</td>
+                            <td title="@contentTask.StartedBy">@(string.IsNullOrEmpty(contentTask.StartedByDisplayName) ? contentTask.StartedBy : contentTask.StartedByDisplayName)</td>
 
                             <td>
                                 @if (!string.IsNullOrEmpty(contentTask.URL))

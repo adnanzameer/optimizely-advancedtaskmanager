@@ -32,12 +32,21 @@ All notable changes to this project will be documented in this file.
 - **Breaking default:** `DeleteChangeApprovalTasks` now defaults to `false`. Opening the Change Approval page no longer aborts tasks (a GET request must not change data). Cleanup is an explicit administrator-only `POST` (see the README).
 - The site filter now uses the CMS 13 application name instead of a site GUID, and uses `IApplicationRepository` / `IApplicationResolver` instead of the obsolete site definition APIs. Bookmarked `siteId` values from 4.1.0 need updating.
 - Nullable reference types are enforced for the feature code; the ported change approval files opt out explicitly.
+- Updated the EPiServer packages from 13.0.0 to 13.8.0, which also removes the indirect ImageSharp, System.Security.Cryptography.Pkcs and MailKit vulnerability warnings. `Microsoft.Bcl.Cryptography` is pinned to a patched version for the same reason.
+- `IUIHelper.GetDisplayNameForUser` and the approval command mapper are now async (no more blocking on async calls). The `GetEditUrl` extensions take an `IModuleResourceResolver` instead of using the service locator, and the unneeded lock around the dynamic data store reads is gone.
 - Removed the unused `X.PagedList` dependency and the deprecated `iconUrl`.
-- `IUIHelper` gained `HasAccess` and `CanUserApprove`; `INotificationHandler` gained `ApplyUnreadState`.
+- `IUIHelper` gained `HasAccess`, `CanUserApprove`, `GetDisplayNamesAsync` and `CurrentUserName`, and lost the unused `GetUserRoles`. `INotificationHandler` gained `ApplyUnreadState`.
+- `AddAdvancedTaskManager(setup, configurePolicy)` accepts `null` for `configurePolicy` to use the default role-based policy. The README section *Enabling Optimizely Opti ID Authentication* is replaced by *Authentication: with or without Opti ID*: `AddAuthenticationSchemes(OptimizelyIdentityDefaults.SchemeName)` is no longer needed.
 
 ### Added
 
-- Unit test project (`tests/AdvancedTaskManager.Tests`).
+- **Opti ID support out of the box.** Access is based on the CMS edit and admin roles (`CmsPolicyOptions.EditRoles` / `AdminRoles`) instead of a fixed list of group names, so Opti ID's `Content Editors` and `Content Admins` work without a custom policy, and ASP.NET Identity sites keep working as before (`WebEditors`, `WebAdmins` and `Administrators` are still accepted). Verified against the protected modules path change Opti ID makes (`/Optimizely/` to `/ui/`).
+- The *Started by* column shows display names, looked up in one call per page. Under Opti ID user names are e-mail addresses; the user name is still shown on hover.
+- An expired sign-in now shows "Your sign-in has expired. Reload the page to sign in again." for page actions, both for Opti ID (redirect to the Opti ID sign-in) and for cookie authentication (401).
+- The sandbox can run with Opti ID (mixed mode, credentials in user secrets) or with ASP.NET Identity.
+- Administrators see a button on the Content Approval page to abort leftover change approval tasks when EPiServer.ChangeApproval is not installed and `DeleteChangeApprovalTasks` is enabled.
+- Unit test project (`tests/AdvancedTaskManager.Tests`), including authorization policy tests for Opti ID and ASP.NET Identity principals.
+
 ## [4.1.0]
 
 ### Added

@@ -54,6 +54,11 @@ namespace AdvancedTaskManager.Features.AdvancedTask
         public const int PageWindow = 2;
 
         /// <summary>True when more tasks exist than the maximum number the filters can scan.</summary>
+        /// <summary>
+        /// True when an administrator should be offered the cleanup of orphaned change approval tasks.
+        /// </summary>
+        public bool ShowOrphanCleanup { get; set; }
+
         public bool ResultsTruncated { get; set; }
 
         /// <summary>The maximum number of tasks scanned when filters are applied.</summary>

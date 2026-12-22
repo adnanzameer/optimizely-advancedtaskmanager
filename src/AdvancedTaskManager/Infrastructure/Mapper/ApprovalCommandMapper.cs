@@ -7,6 +7,7 @@ using System.Security.Principal;
 using AdvancedTaskManager.Features.AdvancedTask;
 using AdvancedTaskManager.Infrastructure.Cms.ChangeApproval;
 using AdvancedTaskManager.Infrastructure.Helpers;
+using System.Threading.Tasks;
 using EPiServer;
 using EPiServer.Core;
 
@@ -14,7 +15,7 @@ namespace AdvancedTaskManager.Infrastructure.Mapper
 {
     public interface IApprovalCommandMapper
     {
-        ChangeTaskViewModel Map(ApprovalCommandBase approvalCommand, IPrincipal principal);
+        Task<ChangeTaskViewModel> MapAsync(ApprovalCommandBase approvalCommand, IPrincipal principal);
     }
 
     public class ApprovalCommandMapper : IApprovalCommandMapper
@@ -33,7 +34,7 @@ namespace AdvancedTaskManager.Infrastructure.Mapper
             _mapper.Add<MovingContentCommand, ChangeTaskViewModel>();
         }
 
-        public ChangeTaskViewModel Map(ApprovalCommandBase approvalCommand, IPrincipal principal)
+        public async Task<ChangeTaskViewModel> MapAsync(ApprovalCommandBase approvalCommand, IPrincipal principal)
         {
             var commandViewModel1 = _mapper.Map(approvalCommand) as ChangeTaskViewModel;
             var name1 = approvalCommand is ICultureSpecificApprovalCommand specificApprovalCommand ? specificApprovalCommand.AppliedOnLanguageBranch : null;
@@ -64,10 +65,10 @@ namespace AdvancedTaskManager.Infrastructure.Mapper
 
                 commandViewModel1.Id = approvalCommand.Id.ExternalId.ToString();
                 commandViewModel1.IsCommandDataValid = approvalCommand.IsValid();
-                commandViewModel1.CreatedBy = _uiHelper.GetDisplayNameForUser(commandViewModel1.CreatedBy);
-                commandViewModel1.ChangedBy = _uiHelper.GetDisplayNameForUser(commandViewModel1.ChangedBy);
-                if (principal.Identity != null)
-                    commandViewModel1.CanUserActOnHisOwnChanges = !string.Equals(approvalCommand.CreatedBy, principal.Identity.Name, StringComparison.OrdinalIgnoreCase);
+                commandViewModel1.CreatedBy = await _uiHelper.GetDisplayNameForUserAsync(commandViewModel1.CreatedBy);
+                commandViewModel1.ChangedBy = await _uiHelper.GetDisplayNameForUserAsync(commandViewModel1.ChangedBy);
+                if (!string.IsNullOrEmpty(_uiHelper.CurrentUserName))
+                    commandViewModel1.CanUserActOnHisOwnChanges = !string.Equals(approvalCommand.CreatedBy, _uiHelper.CurrentUserName, StringComparison.OrdinalIgnoreCase);
                 return commandViewModel1;
             }
 

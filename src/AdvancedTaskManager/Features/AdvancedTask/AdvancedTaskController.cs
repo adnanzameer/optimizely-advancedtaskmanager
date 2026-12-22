@@ -16,6 +16,7 @@ using EPiServer.Core;
 using EPiServer.DataAbstraction;
 using EPiServer.DataAccess;
 using EPiServer.Framework.Localization;
+using EPiServer.Framework.Modules;
 using EPiServer.Logging;
 using EPiServer.Security;
 using Microsoft.AspNetCore.Authorization;
@@ -40,6 +41,7 @@ namespace AdvancedTaskManager.Features.AdvancedTask
         private readonly IApplicationRepository _applicationRepository;
         private readonly IApplicationResolver _applicationResolver;
         private readonly AdvancedTaskManagerOptions _configuration;
+        private readonly IModuleResourceResolver _moduleResourceResolver;
         private readonly ILogger _logger;
 
         private const string ContentApprovalDeadlinePropertyName = "ATM_ContentApprovalDeadline";
@@ -62,8 +64,10 @@ namespace AdvancedTaskManager.Features.AdvancedTask
             IApplicationRepository applicationRepository,
             IApplicationResolver applicationResolver,
             IOptions<AdvancedTaskManagerOptions> options,
-            INotificationHandler notificationHandler)
+            INotificationHandler notificationHandler,
+            IModuleResourceResolver moduleResourceResolver)
         {
+            _moduleResourceResolver = moduleResourceResolver;
             _approvalRepository = approvalRepository;
             _contentRepository = contentRepository;
             _contentTypeRepository = contentTypeRepository;
@@ -95,7 +99,10 @@ namespace AdvancedTaskManager.Features.AdvancedTask
                 SelectedStatus = TaskFilters.NormalizeStatus(status),
                 SelectedContentType = TaskFilters.NormalizeContentType(contentType),
                 SelectedSiteId = safeSiteId,
-                ContentFilterText = TaskFilters.NormalizeText(contentFilter)
+                ContentFilterText = TaskFilters.NormalizeText(contentFilter),
+                ShowOrphanCleanup = _configuration.DeleteChangeApprovalTasks
+                                    && !ChangeApprovalDetector.IsInstalled
+                                    && _helper.IsAdminUser()
             };
 
             await ChangeApprovalModel(viewModel);
@@ -159,7 +166,7 @@ namespace AdvancedTaskManager.Features.AdvancedTask
                 return BadRequest(new { message = "EPiServer.ChangeApproval is installed, so these tasks are not orphaned." });
 
             const int batchSize = 100;
-            var userName = PrincipalAccessor.Current.Identity?.Name;
+            var userName = _helper.CurrentUserName;
             var aborted = 0;
 
             for (var round = 0; round < 50; round++)
@@ -350,7 +357,7 @@ namespace AdvancedTaskManager.Features.AdvancedTask
 
             var dependencyIds = dependencyRefs.Select(r => r.ID).ToHashSet();
             var isAdminUser = _helper.IsAdminUser();
-            var userName = PrincipalAccessor.Current.Identity?.Name;
+            var userName = _helper.CurrentUserName;
             var result = new ApprovalResult();
 
             foreach (var lang in selectedLanguages)
@@ -389,7 +396,7 @@ namespace AdvancedTaskManager.Features.AdvancedTask
         private async Task<ApprovalResult> ApproveContent(string values, string approvalComment, bool publishContent, DateTime? scheduledUtc)
         {
             var result = new ApprovalResult();
-            var userName = PrincipalAccessor.Current.Identity?.Name;
+            var userName = _helper.CurrentUserName;
 
             foreach (var approvalId in TaskFilters.ParseIds(values, MaxFetchCount))
             {
@@ -571,7 +578,7 @@ namespace AdvancedTaskManager.Features.AdvancedTask
                     ApprovalId = task.ID,
                     DateTime = task.ActiveStepStarted,
                     StartedBy = task.StartedBy,
-                    URL = approval.ContentLink.GetEditUrl(selectedLanguage.Language.LanguageID),
+                    URL = approval.ContentLink.GetEditUrl(selectedLanguage.Language.LanguageID, _moduleResourceResolver),
                     CanUserPublish = _helper.CanUserPublish(content),
                     ContentReference = content.ContentLink,
                     ContentName = content.Name,
@@ -596,6 +603,7 @@ namespace AdvancedTaskManager.Features.AdvancedTask
 
             // Only the rows that are shown get their notifications flagged and marked as read.
             await _notificationHandler.ApplyUnreadState(tasks, true);
+            await ApplyDisplayNames(tasks);
 
             return tasks;
         }
@@ -614,7 +622,7 @@ namespace AdvancedTaskManager.Features.AdvancedTask
             };
 
             if (!_helper.IsAdminUser())
-                query.Username = PrincipalAccessor.Current.Identity?.Name;
+                query.Username = _helper.CurrentUserName;
 
             return query;
         }
@@ -767,7 +775,7 @@ namespace AdvancedTaskManager.Features.AdvancedTask
             };
 
             if (!_helper.IsAdminUser())
-                query.Username = PrincipalAccessor.Current.Identity?.Name;
+                query.Username = _helper.CurrentUserName;
 
             var list = await _approvalRepository.ListAsync(query, (model.PageNumber - 1) * model.PageSize, model.PageSize);
             model.TotalItemsCount = Convert.ToInt32(list.TotalCount);
@@ -785,10 +793,10 @@ namespace AdvancedTaskManager.Features.AdvancedTask
                     ApprovalId = task.ID,
                     DateTime = task.ActiveStepStarted,
                     StartedBy = task.StartedBy,
-                    URL = new ContentReference(task.ID).GetEditUrl().Replace(".contentdata:", ".changeapproval:")
+                    URL = new ContentReference(task.ID).GetEditUrl(_moduleResourceResolver).Replace(".contentdata:", ".changeapproval:")
                 };
 
-                var taskDetails = _changeTaskHelper.GetData(task.ID);
+                var taskDetails = await _changeTaskHelper.GetDataAsync(task.ID);
                 if (taskDetails != null)
                 {
                     customTask.Type = taskDetails.Type;
@@ -813,11 +821,28 @@ namespace AdvancedTaskManager.Features.AdvancedTask
             }
 
             await _notificationHandler.ApplyUnreadState(taskList, false);
+            await ApplyDisplayNames(taskList);
 
             return taskList;
         }
 
         // ------------------------------------------------------------------ helpers
+
+        /// <summary>
+        /// Shows a friendly name in the "Started by" column. Approvals store the CMS user name, which is the
+        /// e-mail address (preferred_username) under Opti ID, so a display name reads much better.
+        /// </summary>
+        private async Task ApplyDisplayNames(IReadOnlyCollection<ContentTask> tasks)
+        {
+            if (tasks.Count == 0) return;
+
+            var names = await _helper.GetDisplayNamesAsync(tasks.Select(t => t.StartedBy));
+            foreach (var task in tasks)
+            {
+                if (!string.IsNullOrEmpty(task.StartedBy) && names.TryGetValue(task.StartedBy, out var displayName))
+                    task.StartedByDisplayName = displayName;
+            }
+        }
 
         private List<SiteOption> GetSiteOptions(string selectedSiteId)
         {
