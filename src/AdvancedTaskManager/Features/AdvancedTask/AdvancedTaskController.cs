@@ -441,10 +441,10 @@ namespace AdvancedTaskManager.Features.AdvancedTask
                     return;
                 }
 
-                // Same rule as the built-in UI: approving a whole sequence needs Administer access.
+                // Approving a whole sequence needs the configured access level (none by default; Administer matches the built-in UI).
                 if (!_helper.CanUserApprove(content))
                 {
-                    result.Issues.Add(new ApprovalIssue(approval.ID, $"You need Administer access to approve '{content.Name}'."));
+                    result.Issues.Add(new ApprovalIssue(approval.ID, $"You need {_helper.RequiredApproveAccess} access to approve '{content.Name}'."));
                     return;
                 }
 
@@ -461,6 +461,11 @@ namespace AdvancedTaskManager.Features.AdvancedTask
                     result.Issues.Add(new ApprovalIssue(approval.ID, $"'{content.Name}' was approved but not published: you do not have publish access."));
                     return;
                 }
+
+                // Reload: the instance loaded before the approval still carries the "awaiting approval" status,
+                // which CMS only lets users with Administer access move out of.
+                if (_contentRepository.TryGet(approval.ContentLink, out IContent? approvedContent) && approvedContent != null)
+                    content = approvedContent;
 
                 switch (PublishApproved(content, scheduledUtc))
                 {

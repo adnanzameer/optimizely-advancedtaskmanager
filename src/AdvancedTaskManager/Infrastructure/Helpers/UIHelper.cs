@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using AdvancedTaskManager.Infrastructure.Configuration;
 using AdvancedTaskManager.Infrastructure.Security;
 using EPiServer.Authorization;
 using EPiServer.Core;
@@ -25,6 +26,8 @@ namespace AdvancedTaskManager.Infrastructure.Helpers
         bool CanUserPublish<T>(T content) where T : IContent;
         bool HasAccess(IContent content, AccessLevel level);
         bool CanUserApprove(IContent content);
+        /// <summary>The access level a non-administrator needs to force approve content, or null when no check is configured.</summary>
+        AccessLevel? RequiredApproveAccess { get; }
         bool IsAdminUser();
 
         /// <summary>The user name CMS uses for the signed-in user (the Opti ID <c>preferred_username</c> claim under Opti ID, which CMS uses as the identity name).</summary>
@@ -38,11 +41,13 @@ namespace AdvancedTaskManager.Infrastructure.Helpers
 
         private readonly QueryableNotificationUserService _queryableNotificationUserService;
         private readonly IReadOnlyList<string> _adminRoles;
+        private readonly AccessLevel? _requiredApproveAccess;
 
-        public UIHelper(QueryableNotificationUserService queryableNotificationUserService, IOptions<CmsPolicyOptions> cmsPolicyOptions)
+        public UIHelper(QueryableNotificationUserService queryableNotificationUserService, IOptions<CmsPolicyOptions> cmsPolicyOptions, IOptions<AdvancedTaskManagerOptions> options)
         {
             _queryableNotificationUserService = queryableNotificationUserService;
             _adminRoles = AdvancedTaskManagerRoles.GetAdminRoles(cmsPolicyOptions.Value);
+            _requiredApproveAccess = options.Value.ApproveAccess.ToAccessLevel();
         }
 
         public string? CurrentUserName => PrincipalAccessor.Current?.Identity?.Name;
@@ -109,12 +114,14 @@ namespace AdvancedTaskManager.Infrastructure.Helpers
         }
 
         /// <summary>
-        /// Force approving a whole approval sequence requires Administer access on the content
-        /// (same rule as the built-in approval UI). Administrators are always allowed.
+        /// Force approving a whole approval sequence requires the configured access level on the content (none by default,
+        /// Administer matches the built-in approval UI). Administrators are always allowed.
         /// </summary>
+        public AccessLevel? RequiredApproveAccess => _requiredApproveAccess;
+
         public bool CanUserApprove(IContent content)
         {
-            return IsAdminUser() || HasAccess(content, AccessLevel.Administer);
+            return IsAdminUser() || _requiredApproveAccess is not { } required || HasAccess(content, required);
         }
 
         /// <summary>

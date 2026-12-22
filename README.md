@@ -42,6 +42,7 @@ public void ConfigureServices(IServiceCollection services)
         o.AddContentApprovalDeadlineProperty = true; //Default false
         o.DeleteContentApprovalDeadlineProperty = true; //Default false
         o.WarningDays = 4; //Default 4;
+        o.ApproveAccess = ApproveAccessRequirement.Administer; //Default None (as in earlier versions: no check). Access a non-administrator needs to force approve: None, Administer (recommended), Publish or Edit (see Who Can Approve)
         o.DateTimeFormat = "yyyy-MM-dd HH:mm"; //Default "yyyy-MM-dd HH:mm";
         o.DateTimeFormatUserFriendly = "MMM dd, yyyy, h:mm:ss tt"; //Default "MMM dd, yyyy, h:mm:ss tt";
     });
@@ -58,15 +59,14 @@ In addition, the configuration can be read from the `appsettings.json`:
 
 ```Json
 "AdvancedTaskManager": {
-    "PageSize":  40, 
-    "WarningDays": 6,
-    "DeleteChangeApprovalTasks": false,
     "PageSize": 10,
+    "WarningDays": 4,
+    "DeleteChangeApprovalTasks": false,
+    "ApproveAccess": "Administer",
     "AddContentApprovalDeadlineProperty": true,
     "DeleteContentApprovalDeadlineProperty": true,
-    "WarningDays": 4,
     "DateTimeFormat": "yyyy-MM-dd HH:mm",
-    "DateTimeFormatUserFriendly": "MMM dd, yyyy, h:mm:ss tt""
+    "DateTimeFormatUserFriendly": "MMM dd, yyyy, h:mm:ss tt"
 }
 ```
 
@@ -90,7 +90,7 @@ Access follows the roles CMS itself uses for the edit and admin UI, `EditRoles` 
 | Opti ID | `Content Editors`, `Content Admins` (mapped by Opti ID to `CmsEditors` / `CmsAdmins`) | `Content Admins` |
 | ASP.NET Identity | Groups mapped to `CmsEditors` / `CmsAdmins`, plus `WebEditors`, `WebAdmins`, `Administrators` | Groups mapped to `CmsAdmins`, plus `WebAdmins`, `Administrators` |
 
-If you changed `EditRoles` or `AdminRoles` (for example in `appsettings.json` under `EPiServer:Cms`), the add-on uses your values. Administrators can approve any task and see the cleanup of orphaned change approval tasks. Everyone else needs **Administer** access to the content to force approve it (see [Who Can Approve](#who-can-approve)).
+If you changed `EditRoles` or `AdminRoles` (for example in `appsettings.json` under `EPiServer:Cms`), the add-on uses your values. Administrators can approve any task and see the cleanup of orphaned change approval tasks. By default there is no extra check for non-administrators; set `ApproveAccess` to `Administer` to require **Administer** access to the content to force approve it (see [Who Can Approve](#who-can-approve)).
 
 **Where it lives**
 
@@ -199,10 +199,26 @@ The tool prompts the editor to approve the entire Content Approval Sequence for 
 ![Approve entire approval sequence](assets/docsimages/content-approval-approve.png)
 
 ![Approve entire model](assets/docsimages/content-approval-model.png)
- 
 ### Who Can Approve
 
-Force approving a whole approval sequence needs **Administer** access to the content (the same rule as the built-in approval UI). Administrators always can. Items you cannot approve are skipped and listed in a message after the action, together with any item that was approved but could not be published.
+Approving here is a **force approve** of the whole approval sequence, which skips the normal review steps. Who may do it is controlled by the `ApproveAccess` option:
+
+| `ApproveAccess` | Who can approve |
+|---|---|
+| `None` (default) | Anyone who can open the add-on, as in earlier versions. No check per content item. |
+| `Administer` (recommended) | Administrators, and users with **Administer** access to the content. This is the same rule as the built-in approval UI. |
+| `Publish` | Administrators, and users with **Publish** access to the content. |
+| `Edit` | Administrators, and users with **Edit** access to the content. |
+
+Administrators (`CmsAdmins`, `WebAdmins`, `Administrators`) can always approve. With `None` there is no restriction, so any editor who can open the add-on can approve any task, also ones they cannot see. If your approval process matters, set `ApproveAccess` to `Administer`.
+
+Items you cannot approve are skipped and listed in a message after the action (for example "You need Administer access to approve 'Alloy Plan'"), together with any item that was approved but could not be published.
+
+```Json
+"AdvancedTaskManager": {
+    "ApproveAccess": "Administer"
+}
+```
 
 ### Publish Content After Approval
 
@@ -362,6 +378,8 @@ There are four types of Change approval tasks:
 
 # Sandbox App
 The sandbox application serves as a testing polygon for evaluating new features and addressing bug fixes in the package.
+
+The sandbox runs on a LocalDB database (`sandbox/Alloy/App_Data/Alloy.mdf`) that is part of the repository, so it works right after cloning. Changes you make while testing (approving, publishing) change this file; reset it with `git checkout -- sandbox/Alloy/App_Data`.
 
 ## Running with or without Opti ID
 

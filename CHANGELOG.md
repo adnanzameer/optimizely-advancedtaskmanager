@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Security
 
-- Force approving now requires Administer access to the content (administrators always allowed). Previously any user with access to the module could approve any approval by id. Only content approval tasks can be approved through the endpoint.
+- Force approving can be restricted with the new `ApproveAccess` option (see *Added*). The default keeps the earlier behaviour, where any user with access to the module can approve any approval by id, so set it to `Administer` if your approval process matters. Only content approval tasks can be approved through the endpoint.
 - Fixed stored XSS: content names were assigned through `innerHTML` in the publish-warning panel, and page/language/expiration values in the Change Approval view were rendered unencoded.
 - The notification lookup uses parameterised SQL (usernames with an apostrophe no longer break it) and matches content ids exactly. Before, a `LIKE` pattern with `_` also matched other content ids and marked their notifications as read.
 - POST endpoints validate an antiforgery token (sent by the page as a request header).
@@ -35,11 +35,13 @@ All notable changes to this project will be documented in this file.
 - The add-on keeps referencing the base CMS 13 packages (13.0.0), so it stays compatible with every CMS 13 release. The vulnerability warnings for ImageSharp, System.Security.Cryptography.Pkcs and MailKit come from those EPiServer packages; sites fix them by updating their own EPiServer packages.
 - `IUIHelper.GetDisplayNameForUser` and the approval command mapper are now async (no more blocking on async calls). The `GetEditUrl` extensions take an `IModuleResourceResolver` instead of using the service locator, and the unneeded lock around the dynamic data store reads is gone.
 - Removed the unused `X.PagedList` dependency and the deprecated `iconUrl`.
-- `IUIHelper` gained `HasAccess`, `CanUserApprove`, `GetDisplayNamesAsync` and `CurrentUserName`, and lost the unused `GetUserRoles`. `INotificationHandler` gained `ApplyUnreadState`.
+- The sandbox database (`sandbox/Alloy/App_Data/Alloy.mdf`) is part of the repository again, so the sandbox runs right after cloning.
+- `IUIHelper` gained `HasAccess`, `CanUserApprove`, `RequiredApproveAccess`, `GetDisplayNamesAsync` and `CurrentUserName`, and lost the unused `GetUserRoles`. `INotificationHandler` gained `ApplyUnreadState`.
 - `AddAdvancedTaskManager(setup, configurePolicy)` accepts `null` for `configurePolicy` to use the default role-based policy. The README section *Enabling Optimizely Opti ID Authentication* is replaced by *Authentication: with or without Opti ID*: `AddAuthenticationSchemes(OptimizelyIdentityDefaults.SchemeName)` is no longer needed.
 
 ### Added
 
+- New option `ApproveAccess`: the access a non-administrator needs on content to force approve it. `None` (default) keeps the earlier behaviour, with no check. `Administer` matches the built-in approval UI and is recommended; `Publish` and `Edit` are also available. Items the user may not approve are skipped and reported per item.
 - **Opti ID support out of the box.** Access is based on the CMS edit and admin roles (`CmsPolicyOptions.EditRoles` / `AdminRoles`) instead of a fixed list of group names, so Opti ID's `Content Editors` and `Content Admins` work without a custom policy, and ASP.NET Identity sites keep working as before (`WebEditors`, `WebAdmins` and `Administrators` are still accepted). Verified against the protected modules path change Opti ID makes (`/Optimizely/` to `/ui/`).
 - The *Started by* column shows display names, looked up in one call per page. Under Opti ID user names are e-mail addresses; the user name is still shown on hover.
 - An expired sign-in now shows "Your sign-in has expired. Reload the page to sign in again." for page actions, both for Opti ID (redirect to the Opti ID sign-in) and for cookie authentication (401).
