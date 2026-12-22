@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -11,8 +11,10 @@ namespace AdvancedTaskManager.Infrastructure.Helpers
 {
     public interface IUIHelper
     {
-        string GetDisplayNameForUser(string senderUsername);
+        string? GetDisplayNameForUser(string? senderUsername);
         bool CanUserPublish<T>(T content) where T : IContent;
+        bool HasAccess(IContent content, AccessLevel level);
+        bool CanUserApprove(IContent content);
         Task<List<string>> GetUserRoles();
         bool IsAdminUser();
     }
@@ -27,7 +29,7 @@ namespace AdvancedTaskManager.Infrastructure.Helpers
             _securityEntityProvider = securityEntityProvider;
         }
 
-        public string GetDisplayNameForUser(string senderUsername)
+        public string? GetDisplayNameForUser(string? senderUsername)
         {
             if (string.IsNullOrEmpty(senderUsername))
                 return null;
@@ -60,14 +62,28 @@ namespace AdvancedTaskManager.Infrastructure.Helpers
 
         public bool CanUserPublish<T>(T content) where T : IContent
         {
+            return HasAccess(content, AccessLevel.Publish);
+        }
+
+        public bool HasAccess(IContent content, AccessLevel level)
+        {
             if (content is ISecurable securedContent)
             {
                 var descriptor = securedContent.GetSecurityDescriptor();
 
-                return descriptor.HasAccess(PrincipalAccessor.Current, AccessLevel.Publish);
+                return descriptor.HasAccess(PrincipalAccessor.Current, level);
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// Force approving a whole approval sequence requires Administer access on the content
+        /// (same rule as the built-in approval UI). Administrators are always allowed.
+        /// </summary>
+        public bool CanUserApprove(IContent content)
+        {
+            return IsAdminUser() || HasAccess(content, AccessLevel.Administer);
         }
 
         public bool IsAdminUser() => PrincipalAccessor.Current.IsInRole(Roles.Administrators) || PrincipalAccessor.Current.IsInRole(Roles.WebAdmins) || PrincipalAccessor.Current.IsInRole(Roles.CmsAdmins);

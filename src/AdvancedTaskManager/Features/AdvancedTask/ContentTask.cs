@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using AdvancedTaskManager.Infrastructure.Cms.ChangeApproval;
 using EPiServer.Core;
-using EPiServer.Web;
 
 namespace AdvancedTaskManager.Features.AdvancedTask
 {
@@ -25,7 +24,7 @@ namespace AdvancedTaskManager.Features.AdvancedTask
         public int ApprovalId { get; set; }
         public ContentReference ContentReference { get; set; }
         public string ContentName { get; set; }
-        public string ContentIcon { get; set; }
+        public string? ContentIcon { get; set; }
         public string ContentType { get; set; }
         public string Type { get; set; }
         public DateTime? DateTime { get; set; }
@@ -36,8 +35,8 @@ namespace AdvancedTaskManager.Features.AdvancedTask
         public bool CanUserPublish { get; set; }
         public string URL { get; set; }
         public IEnumerable<IContentChangeDetails> Details { get; set; }
-        public string SiteName { get; set; }
-        public Guid SiteId { get; set; }
+        public string? SiteName { get; set; }
+        public string? SiteId { get; set; }
     }
 }
 

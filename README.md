@@ -37,7 +37,7 @@ public void ConfigureServices(IServiceCollection services)
     
     services.AddAdvancedTaskManager(o =>
     {
-        o.DeleteChangeApprovalTasks = true; //Default true
+        o.DeleteChangeApprovalTasks = true; //Default false. Enables the admin-only cleanup of orphaned change approval tasks (see below)
         o.PageSize = 10; //Default 30
         o.AddContentApprovalDeadlineProperty = true; //Default false
         o.DeleteContentApprovalDeadlineProperty = true; //Default false
@@ -59,8 +59,8 @@ In addition, the configuration can be read from the `appsettings.json`:
 ```Json
 "AdvancedTaskManager": {
     "PageSize":  40, 
-    "WarningDays": 6
-    "DeleteChangeApprovalTasks": true,
+    "WarningDays": 6,
+    "DeleteChangeApprovalTasks": false,
     "PageSize": 10,
     "AddContentApprovalDeadlineProperty": true,
     "DeleteContentApprovalDeadlineProperty": true,
@@ -185,6 +185,10 @@ The tool prompts the editor to approve the entire Content Approval Sequence for 
 
 ![Approve entire model](assets/docsimages/content-approval-model.png)
  
+### Who Can Approve
+
+Force approving a whole approval sequence needs **Administer** access to the content (the same rule as the built-in approval UI). Administrators always can. Items you cannot approve are skipped and listed in a message after the action, together with any item that was approved but could not be published.
+
 ### Publish Content After Approval
 
 If the editor possesses publishing rights for content approval, the option to `Publish selected content after approval` will be enabled, allowing the editor to publish the content post-approval.
@@ -199,7 +203,7 @@ If the editor holds publishing rights for only some of the content after approvi
 
 ### Scheduled Publishing
 
-When the **Publish selected content after approval** option is checked, an additional **Schedule publishing for a specific date and time** checkbox becomes available. Enabling it reveals a date/time picker. The selected datetime is sent alongside the approval request; Optimizely schedules the publish by setting `IVersionable.StartPublish` to the chosen time, so the content goes live automatically at that moment rather than immediately.
+When the **Publish selected content after approval** option is checked, an additional **Schedule publishing for a specific date and time** checkbox becomes available. Enabling it reveals a date/time picker. The selected datetime is sent alongside the approval request; The date is sent as a UTC instant, the version is saved with `SaveAction.Schedule` and `StartPublish` set to that time, so the currently published version stays online and the new version goes live automatically at that moment.
 
 ![Schedule](assets/docsimages/schedule.png)
 
@@ -312,6 +316,10 @@ The tool gives editors an option to sort through all the tasks with status Await
 * Order task by the deadline
 
 ![Sort](assets/docsimages/sort.png)
+
+### Cleaning up orphaned change approval tasks
+
+If the `EPiServer.ChangeApproval` package is removed, its in-review tasks stay behind. Opening the Change Approval page never changes anything. To abort those tasks, set `DeleteChangeApprovalTasks` to `true` and, as an administrator, send an antiforgery-protected `POST` to `<module url>/advancedtask/cleanupchangeapprovaltasks`. The call is refused while the package is installed.
 
 ## Information for Change Approval Tasks *(CMS 12 only)*
 

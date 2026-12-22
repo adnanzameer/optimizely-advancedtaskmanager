@@ -1,11 +1,12 @@
-﻿using System;
+// Ported change approval code: 'not found' is expressed as null throughout.
+// Nullable reference types are intentionally not enforced in this file.
+#nullable disable
+using System;
 using System.Linq;
 using System.Linq.Expressions;
-using EPiServer.ServiceLocation;
 
 namespace AdvancedTaskManager.Infrastructure.Cms.ChangeApproval
 {
-    [ServiceConfiguration(ServiceType = typeof(ICommandMetaDataRepository))]
     public class DefaultCommandMetaDataRepository : ICommandMetaDataRepository
     {
         private static readonly object Lock = new();

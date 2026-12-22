@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using AdvancedTaskManager.Infrastructure.Cms.ChangeApproval;
 
 namespace AdvancedTaskManager.Features.AdvancedTask
@@ -11,8 +11,8 @@ namespace AdvancedTaskManager.Features.AdvancedTask
         }
 
         public IEnumerable<IContentChangeDetails> Details { get; set; }
-        public string Type { get; set; }
-        public string Name { get; set; }
+        public string Type { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
 
     }
 }

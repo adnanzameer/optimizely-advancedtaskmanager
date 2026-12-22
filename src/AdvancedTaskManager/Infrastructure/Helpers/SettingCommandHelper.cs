@@ -1,5 +1,8 @@
-﻿namespace AdvancedTaskManager.Infrastructure.Helpers
+namespace AdvancedTaskManager.Infrastructure.Helpers
 {
+    /// <summary>
+    /// Wraps text in HTML. The text is NOT encoded here: callers must HTML-encode any user controlled value first.
+    /// </summary>
     public static class SettingCommandHelper
     {
         public static string Fade(this string text)

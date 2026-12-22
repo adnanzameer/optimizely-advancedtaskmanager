@@ -9,6 +9,14 @@
 <div class="content-approval">
     <div class="col-sm-12">
 
+        @if (Model.ResultsTruncated)
+        {
+            <div class="alert alert-warning" role="alert">
+                Only the first @Model.MaxScannedItems tasks are searched when filters are applied, so some matching tasks may not be listed.
+                Narrow the filters, or approve the tasks in batches.
+            </div>
+        }
+
         <div class="card">
             <div class="card-body">
                 <nav class="navbar flex-wrap gap-2">
@@ -26,7 +34,7 @@
                             <div class="dropdown-menu">
                                 @foreach (var language in Model.LanguageBranchList)
                                 {
-                                    <a class="dropdown-item @(language.Selected ? "active" : "")" href="@Model.LanguageUrl(language.Language.LanguageID)">@Html.Encode(language.Language.Name)</a>
+                                    <a class="dropdown-item @(language.Selected ? "active" : "")" href="@Model.LanguageUrl(language.Language!.LanguageID)">@language.Language.Name</a>
                                 }
                             </div>
                         </div>
@@ -67,14 +75,14 @@
                         {
                             <div class="dropdown">
                                 <button class="btn btn-sm dropdown-toggle @(!string.IsNullOrEmpty(Model.SelectedSiteId) ? "btn-primary" : "")" type="button" data-bs-toggle="dropdown" aria-expanded="false">
-                                    <span style="font-size: 11px;">Site</span><br>@Html.Encode(Model.SiteDisplayText)
+                                    <span style="font-size: 11px;">Site</span><br>@Model.SiteDisplayText
                                 </button>
                                 <div class="dropdown-menu">
                                     <a class="dropdown-item @(string.IsNullOrEmpty(Model.SelectedSiteId) ? "active" : "")" href="@Model.FilterUrl("siteId", "")">All Sites</a>
                                     <div class="dropdown-divider"></div>
                                     @foreach (var site in Model.SiteList)
                                     {
-                                        <a class="dropdown-item @(site.Selected ? "active" : "")" href="@Model.FilterUrl("siteId", site.SiteId)">@Html.Encode(site.SiteName)</a>
+                                        <a class="dropdown-item @(site.Selected ? "active" : "")" href="@Model.FilterUrl("siteId", site.SiteId)">@site.SiteName</a>
                                     }
                                 </div>
                             </div>
@@ -87,12 +95,12 @@
                                 var val = Context.Request.Query[key].ToString();
                                 if (!string.IsNullOrEmpty(val))
                                 {
-                                    <input type="hidden" name="@key" value="@Html.Encode(val)" />
+                                    <input type="hidden" name="@key" value="@val" />
                                 }
                             }
                             <input class="form-control form-control-sm me-1" type="text" name="contentFilter"
                                    placeholder="Content ID or name"
-                                   value="@Html.Encode(Model.ContentFilterText)"
+                                   value="@Model.ContentFilterText"
                                    style="width: 170px;"
                                    maxlength="200" />
                             <button class="btn btn-sm @(!string.IsNullOrEmpty(Model.ContentFilterText) ? "btn-primary" : "btn-outline-secondary")" type="submit">
@@ -136,13 +144,13 @@
                         @if (!string.IsNullOrEmpty(Model.SelectedSiteId))
                         {
                             <a href="@Model.FilterUrl("siteId", "")" class="badge bg-primary text-decoration-none">
-                                Site: @Html.Encode(Model.SiteDisplayText) &times;
+                                Site: @Model.SiteDisplayText &times;
                             </a>
                         }
                         @if (!string.IsNullOrEmpty(Model.ContentFilterText))
                         {
                             <a href="@Model.FilterUrl("contentFilter", "")" class="badge bg-primary text-decoration-none">
-                                Search: @Html.Encode(Model.ContentFilterText) &times;
+                                Search: @Model.ContentFilterText &times;
                             </a>
                         }
                         <a href="@Model.FilterUrl("status", "inreview")" class="text-muted small align-self-center text-decoration-none ms-1" onclick="clearAllFilters(event)">Clear all</a>
@@ -200,8 +208,8 @@
                                             {
                                                 <span data-feather="@contentTask.ContentIcon"></span>
                                             }
-                                            <a href="@contentTask.URL" id="id-@contentTask.ApprovalId" data-value="ID: @contentTask.ContentReference.ID - @Html.Encode(contentTask.ContentName)" target="_blank">
-                                                @Html.Encode(contentTask.ContentName)
+                                            <a href="@contentTask.URL" id="id-@contentTask.ApprovalId" data-value="ID: @contentTask.ContentReference.ID - @contentTask.ContentName" target="_blank">
+                                                @contentTask.ContentName
                                                 <span class="error-span" id="span-@contentTask.ApprovalId"></span>
                                             </a>
                                         }
@@ -211,7 +219,7 @@
                                             {
                                                 <span data-feather="@contentTask.ContentIcon"></span>
                                             }
-                                            <a href="@contentTask.URL" target="_blank">@Html.Encode(contentTask.ContentName)</a>
+                                            <a href="@contentTask.URL" target="_blank">@contentTask.ContentName</a>
                                         }
                                     }
                                     else
@@ -220,21 +228,21 @@
                                         {
                                             <span data-feather="@contentTask.ContentIcon"></span>
                                         }
-                                        @Html.Encode(contentTask.ContentName)
+                                        @contentTask.ContentName
                                     }
                                 </td>
-                                <td>@Html.Encode(contentTask.ContentType)</td>
-                                <td>@Html.Encode(contentTask.Type)</td>
+                                <td>@contentTask.ContentType</td>
+                                <td>@contentTask.Type</td>
                                 @if (Model.SiteList.Count > 1)
                                 {
-                                    <td>@Html.Encode(contentTask.SiteName)</td>
+                                    <td>@contentTask.SiteName</td>
                                 }
                                 <td data-original-title="@contentTask.DateTime?.ToString(Model.DateTimeFormatUserFriendly)"
                                     data-container="body" data-toggle="tooltip" data-placement="bottom"
                                     title="@contentTask.DateTime?.ToString(Model.DateTimeFormatUserFriendly)">
                                     @contentTask.DateTime?.ToString(Model.DateTimeFormat)
                                 </td>
-                                <td>@Html.Encode(contentTask.StartedBy)</td>
+                                <td>@contentTask.StartedBy</td>
                                 @if (Model.AddContentApprovalDeadlineProperty)
                                 {
                                     <td class="@contentTask.WarningColor"
@@ -343,9 +351,9 @@
                         @foreach (var lang in Model.LanguageBranchList)
                         {
                             <div class="form-check">
-                                <input class="form-check-input dep-lang" type="checkbox" id="depLang_@lang.Language.LanguageID"
-                                       value="@Html.Encode(lang.Language.LanguageID)" @(lang.Selected ? "checked" : "")>
-                                <label class="form-check-label" for="depLang_@Html.Encode(lang.Language.LanguageID)">@Html.Encode(lang.Language.Name)</label>
+                                <input class="form-check-input dep-lang" type="checkbox" id="depLang_@lang.Language!.LanguageID"
+                                       value="@lang.Language.LanguageID" @(lang.Selected ? "checked" : "")>
+                                <label class="form-check-label" for="depLang_@lang.Language.LanguageID">@lang.Language.Name</label>
                             </div>
                         }
                     </div>
@@ -490,12 +498,16 @@
         var allLink = document.getElementById('selectAllLink');
         allLink.textContent = 'Loading...';
 
-        fetch('@url/getalltaskids' + window.location.search)
+        atmFetch('@url/getalltaskids' + window.location.search)
             .then(function (r) {
                 if (!r.ok) throw new Error('Request failed');
                 return r.json();
             })
-            .then(function (ids) {
+            .then(function (data) {
+                var ids = Array.isArray(data) ? data : (data.ids || []);
+                if (data && data.truncated) {
+                    alert('Only the first ' + ids.length + ' matching items could be selected. Approve these first, then repeat for the remaining items.');
+                }
                 selectedContent = ids.map(function (id) { return id.toString(); });
                 setCheckboxSelectedValues();
                 setButtonText();
@@ -565,8 +577,8 @@
     });
 
     function alertModal(title, body) {
-        $('#alert-modal-title').html(title);
-        $('#alert-modal-body').html(body);
+        $('#alert-modal-title').text(title);
+        $('#alert-modal-body').text(body);
         $('#alert-modal').modal('show');
     }
 
@@ -587,11 +599,12 @@
         if (enableSched && enableSched.checked) {
             var dateInput = document.getElementById("scheduledPublishDate");
             if (dateInput && dateInput.value) {
-                scheduledPublishDate = dateInput.value;
+                // datetime-local has no time zone: send an explicit UTC instant instead.
+                scheduledPublishDate = new Date(dateInput.value).toISOString();
             }
         }
 
-        fetch('@url/approvecontenttasks', {
+        atmFetch('@url/approvecontenttasks', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -606,11 +619,18 @@
             throw new Error('Failed to submit');
         })
         .then(function (data) {
-            console.log(data);
+            if (data && data.issues && data.issues.length) {
+                var summary = data.approved + ' approved'
+                    + (data.published ? ', ' + data.published + ' published' : '')
+                    + (data.scheduled ? ', ' + data.scheduled + ' scheduled' : '') + '.';
+                var lines = data.issues.map(function (i) { return '- ' + i.message; });
+                alert(summary + '\n\nSome items need attention:\n' + lines.join('\n'));
+            }
             location.reload();
         })
         .catch(function (error) {
             console.error('Error:', error);
+            alert('The request failed. Nothing may have been approved, please reload the page and check.');
         });
 
         return true;
@@ -670,7 +690,7 @@
     }
 
     function ShowPublishErrorMessage() {
-        var txt = "";
+        var messages = [];
         if (document.getElementById("publishContent") && document.getElementById("publishContent").value === "true") {
             var checkboxes = document.getElementsByClassName('checkbox');
             var show = false;
@@ -682,7 +702,7 @@
                         if (errorElement) {
                             var value = errorElement.getAttribute('data-value');
                             if (value) {
-                                txt = txt + value + "<br/>";
+                                messages.push(value);
                                 document.getElementById('span-' + name).textContent = "*";
                                 show = true;
                             }
@@ -691,11 +711,16 @@
                 }
             }
             if (document.getElementById("lblMessage")) {
+                var label = document.getElementById("lblMessage");
+                // Names are written as text nodes so a content name can never inject markup.
+                label.textContent = "";
                 if (show) {
-                    document.getElementById("lblMessage").innerHTML = txt + "<br/>";
+                    messages.forEach(function (message) {
+                        label.appendChild(document.createTextNode(message));
+                        label.appendChild(document.createElement('br'));
+                    });
                     ShowErrorMessage();
                 } else {
-                    document.getElementById("lblMessage").innerHTML = "";
                     HideErrorMessage();
                 }
             }
@@ -889,7 +914,7 @@
             btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Processing…';
         }
 
-        fetch('@url/approvepagedependencies', {
+        atmFetch('@url/approvepagedependencies', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -905,10 +930,13 @@
         })
         .then(function (data) {
             if (data.success) {
-                resultEl.textContent = data.approved + ' item(s) approved.';
-                resultEl.className = 'ms-3 small text-success';
+                var hasIssues = data.issues && data.issues.length;
+                resultEl.textContent = data.approved + ' item(s) approved.'
+                    + (data.published ? ' ' + data.published + ' published.' : '')
+                    + (hasIssues ? ' ' + data.issues.length + ' issue(s): ' + data.issues.map(function (i) { return i.message; }).join(' ') : '');
+                resultEl.className = 'ms-3 small ' + (hasIssues ? 'text-warning' : 'text-success');
                 if (data.approved > 0) {
-                    setTimeout(function () { location.reload(); }, 1500);
+                    setTimeout(function () { location.reload(); }, hasIssues ? 6000 : 1500);
                 }
             } else {
                 resultEl.textContent = data.message || 'No dependencies found.';

@@ -259,3 +259,9 @@ __pycache__/
 /Package
 **/*.txt
 
+# Local sandbox database (created/attached locally, not versioned)
+sandbox/Alloy/App_Data/*.mdf
+sandbox/Alloy/App_Data/*.ldf
+
+# AI tooling
+.claude/

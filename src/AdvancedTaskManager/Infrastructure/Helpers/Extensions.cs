@@ -33,9 +33,10 @@ namespace AdvancedTaskManager.Infrastructure.Helpers
         {
             if (string.IsNullOrEmpty(value))
                 return default;
-            return JsonConvert.DeserializeObject<T>(value, new JsonSerializerSettings()
+            // The target type is always known, so type names embedded in the JSON are never honoured.
+            return JsonConvert.DeserializeObject<T>(value, new JsonSerializerSettings
             {
-                TypeNameHandling = TypeNameHandling.Objects
+                TypeNameHandling = TypeNameHandling.None
             });
         }
 
@@ -56,13 +57,19 @@ namespace AdvancedTaskManager.Infrastructure.Helpers
             if (string.IsNullOrEmpty(customFormat))
                 return null;
 
-            var currentUtcDateTimeString = DateTime.UtcNow.ToString(CultureInfo.InvariantCulture);
+            try
+            {
+                // Format a date with the custom format and make sure it can be read back with the same format.
+                var formatted = DateTime.UtcNow.ToString(customFormat, CultureInfo.InvariantCulture);
 
-            return !string.IsNullOrEmpty(customFormat) &&
-                   DateTime.TryParseExact(currentUtcDateTimeString, customFormat,
-                       CultureInfo.InvariantCulture, DateTimeStyles.None, out _)
-                ? customFormat
-                : null;
+                return DateTime.TryParseExact(formatted, customFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out _)
+                    ? customFormat
+                    : null;
+            }
+            catch (FormatException)
+            {
+                return null;
+            }
         }
 
         public static string GetApplicationVersion()

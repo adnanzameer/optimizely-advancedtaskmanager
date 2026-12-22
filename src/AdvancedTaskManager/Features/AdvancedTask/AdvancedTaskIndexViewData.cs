@@ -50,24 +50,35 @@ namespace AdvancedTaskManager.Features.AdvancedTask
 
         public string DateTimeFormatUserFriendly { get; set; }
 
+        /// <summary>Number of page links shown on each side of the current page.</summary>
+        public const int PageWindow = 2;
+
+        /// <summary>True when more tasks exist than the maximum number the filters can scan.</summary>
+        public bool ResultsTruncated { get; set; }
+
+        /// <summary>The maximum number of tasks scanned when filters are applied.</summary>
+        public int MaxScannedItems { get; set; }
+
+        /// <summary>
+        /// Page links to render. A value of 0 is a gap (ellipsis).
+        /// </summary>
         public IEnumerable<int> Pages
         {
             get
             {
-                var list2 = new List<int> { 1 };
-                var list = list2;
-                if (PageNumber - PageSize - 1 > 1)
+                var list = new List<int> { 1 };
+                if (PageNumber - PageWindow - 1 > 1)
                 {
                     list.Add(0);
                 }
-                for (var i = PageNumber - PageSize; i <= PageNumber + PageSize; i++)
+                for (var i = PageNumber - PageWindow; i <= PageNumber + PageWindow; i++)
                 {
                     if (i > 1 && i < TotalPagesCount)
                     {
                         list.Add(i);
                     }
                 }
-                if (PageNumber + PageSize + 1 < TotalPagesCount)
+                if (PageNumber + PageWindow + 1 < TotalPagesCount)
                 {
                     list.Add(0);
                 }
@@ -117,15 +128,15 @@ namespace AdvancedTaskManager.Features.AdvancedTask
 
         public bool HasPublishAccess { get; set; }
 
-        public string TaskValues { get; set; }
+        public string TaskValues { get; set; } = string.Empty;
 
-        public string QueryString { get; set; }
+        public string QueryString { get; set; } = string.Empty;
 
         // ---- Filter state ----
 
-        public string SelectedStatus { get; set; } = "inreview";
+        public string SelectedStatus { get; set; } = TaskFilters.StatusInReview;
 
-        public string StatusDisplayText => SelectedStatus == "approved" ? "Ready to Publish" : "In Review";
+        public string StatusDisplayText => SelectedStatus == TaskFilters.StatusApproved ? "Ready to Publish" : "In Review";
 
         public string SelectedContentType { get; set; } = "";
 
@@ -153,7 +164,7 @@ namespace AdvancedTaskManager.Features.AdvancedTask
         public string ContentFilterText { get; set; } = "";
 
         public bool HasActiveFilters =>
-            SelectedStatus != "inreview" ||
+            SelectedStatus != TaskFilters.StatusInReview ||
             !string.IsNullOrEmpty(SelectedContentType) ||
             !string.IsNullOrEmpty(SelectedSiteId) ||
             !string.IsNullOrEmpty(ContentFilterText);
@@ -195,14 +206,15 @@ namespace AdvancedTaskManager.Features.AdvancedTask
 
     public class LanguageBranchOption
     {
-        public LanguageBranch Language { get; set; }
+        public LanguageBranch? Language { get; set; }
         public bool Selected { get; set; }
     }
 
     public class SiteOption
     {
-        public string SiteId { get; set; }
-        public string SiteName { get; set; }
+        /// <summary>The application (site) name, which uniquely identifies it in CMS 13.</summary>
+        public string SiteId { get; set; } = string.Empty;
+        public string SiteName { get; set; } = string.Empty;
         public bool Selected { get; set; }
     }
 }

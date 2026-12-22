@@ -1,13 +1,13 @@
-﻿using System;
+using System;
 using EPiServer.Core;
 
 namespace AdvancedTaskManager.Features.AdvancedTask
 {
     public class ChangeTaskViewModel
     {
-        public string Id { get; set; }
+        public string Id { get; set; } = string.Empty;
 
-        public string Name { get; set; }
+        public string Name { get; set; } = string.Empty;
 
         public int ApprovalID { get; set; }
 
@@ -17,25 +17,25 @@ namespace AdvancedTaskManager.Features.AdvancedTask
             set => AppliedOnContent = ContentReference.IsNullOrEmpty(value) ? string.Empty : value.ToReferenceWithoutVersion().ToString();
         }
 
-        public string AppliedOnContent { get; set; }
+        public string AppliedOnContent { get; set; } = string.Empty;
 
-        public string CurrentSettingsJson { get; set; }
+        public string CurrentSettingsJson { get; set; } = string.Empty;
 
-        public string NewSettingsJson { get; set; }
+        public string NewSettingsJson { get; set; } = string.Empty;
 
-        public string CreatedBy { get; set; }
+        public string CreatedBy { get; set; } = string.Empty;
 
-        public string ChangedBy { get; set; }
+        public string ChangedBy { get; set; } = string.Empty;
 
         public DateTime Saved { get; set; }
 
         public bool CanExecute { get; set; }
 
-        public string AppliedOnLanguageBranch { get; set; }
+        public string AppliedOnLanguageBranch { get; set; } = string.Empty;
 
         public int Status { get; set; }
 
-        public string TypeIdentifier { get; set; }
+        public string TypeIdentifier { get; set; } = string.Empty;
 
         public bool IsCurrentUserInActiveStepReviewerList { get; set; }
 

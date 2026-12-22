@@ -8,6 +8,7 @@ using AdvancedTaskManager.Infrastructure.Cms;
 using AdvancedTaskManager.Infrastructure.Configuration;
 using AdvancedTaskManager.Infrastructure.Helpers;
 using EPiServer;
+using EPiServer.Applications;
 using EPiServer.Approvals;
 using EPiServer.Approvals.ContentApprovals;
 using EPiServer.Cms.Shell;
@@ -17,7 +18,6 @@ using EPiServer.DataAccess;
 using EPiServer.Framework.Localization;
 using EPiServer.Logging;
 using EPiServer.Security;
-using EPiServer.Web;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
@@ -37,16 +37,18 @@ namespace AdvancedTaskManager.Features.AdvancedTask
         private readonly LocalizationService _localizationService;
         private readonly IChangeTaskHelper _changeTaskHelper;
         private readonly ILanguageBranchRepository _languageBranchRepository;
-        private readonly ISiteDefinitionRepository _siteDefinitionRepository;
-        private readonly ISiteDefinitionResolver _siteDefinitionResolver;
+        private readonly IApplicationRepository _applicationRepository;
+        private readonly IApplicationResolver _applicationResolver;
         private readonly AdvancedTaskManagerOptions _configuration;
         private readonly ILogger _logger;
 
         private const string ContentApprovalDeadlinePropertyName = "ATM_ContentApprovalDeadline";
-        private const int MaxFetchCount = 2000;
+        private const string DefaultApprovalComment = "Approved Through Advanced Task Manager";
 
-        private static readonly HashSet<string> ValidStatuses = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "inreview", "approved", "" };
-        private static readonly HashSet<string> ValidContentTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "page", "block", "asset", "" };
+        /// <summary>
+        /// Upper limit for the number of approvals that are loaded for filtering, "select all" and bulk actions.
+        /// </summary>
+        private const int MaxFetchCount = 2000;
 
         public AdvancedTaskController(
             IApprovalRepository approvalRepository,
@@ -57,8 +59,8 @@ namespace AdvancedTaskManager.Features.AdvancedTask
             IChangeTaskHelper changeTaskHelper,
             IUIHelper helper,
             ILanguageBranchRepository languageBranchRepository,
-            ISiteDefinitionRepository siteDefinitionRepository,
-            ISiteDefinitionResolver siteDefinitionResolver,
+            IApplicationRepository applicationRepository,
+            IApplicationResolver applicationResolver,
             IOptions<AdvancedTaskManagerOptions> options,
             INotificationHandler notificationHandler)
         {
@@ -70,32 +72,30 @@ namespace AdvancedTaskManager.Features.AdvancedTask
             _changeTaskHelper = changeTaskHelper;
             _helper = helper;
             _languageBranchRepository = languageBranchRepository;
-            _siteDefinitionRepository = siteDefinitionRepository;
-            _siteDefinitionResolver = siteDefinitionResolver;
+            _applicationRepository = applicationRepository;
+            _applicationResolver = applicationResolver;
             _notificationHandler = notificationHandler;
             _configuration = options.Value;
             _logger = LogManager.GetLogger(typeof(AdvancedTaskController));
         }
 
-        public async Task<IActionResult> Index(int? page, string language, string status, string contentType, string siteId, string contentFilter)
-        {
-            var safeStatus = ValidStatuses.Contains(status ?? "") ? (status ?? "inreview") : "inreview";
-            var safeContentType = ValidContentTypes.Contains(contentType ?? "") ? (contentType ?? "") : "";
-            var safeSiteId = !string.IsNullOrEmpty(siteId) && Guid.TryParse(siteId, out _) ? siteId : "";
-            var safeContentFilter = string.IsNullOrEmpty(contentFilter) ? "" : contentFilter.Trim().Substring(0, Math.Min(contentFilter.Trim().Length, 200));
+        // ------------------------------------------------------------------ pages
 
-            var assemblies = AppDomain.CurrentDomain.GetAssemblies().Where(a => !string.IsNullOrEmpty(a.FullName) && a.FullName.Contains("EPiServer.ChangeApproval"));
-            if (assemblies.Any())
+        public async Task<IActionResult> Index(int? page, string? language, string? status, string? contentType, string? siteId, string? contentFilter)
+        {
+            var safeSiteId = TaskFilters.NormalizeText(siteId);
+
+            if (ChangeApprovalDetector.IsInstalled)
                 ViewBag.ChangeApproval = true;
 
             var viewModel = new AdvancedTaskIndexViewData(LanguageBranches(language), _configuration, GetSiteOptions(safeSiteId))
             {
                 QueryString = HttpContext.Request.QueryString.ToString(),
-                PageNumber = page ?? 1,
-                SelectedStatus = safeStatus,
-                SelectedContentType = safeContentType,
+                PageNumber = Math.Max(1, page ?? 1),
+                SelectedStatus = TaskFilters.NormalizeStatus(status),
+                SelectedContentType = TaskFilters.NormalizeContentType(contentType),
                 SelectedSiteId = safeSiteId,
-                ContentFilterText = safeContentFilter
+                ContentFilterText = TaskFilters.NormalizeText(contentFilter)
             };
 
             await ChangeApprovalModel(viewModel);
@@ -110,99 +110,135 @@ namespace AdvancedTaskManager.Features.AdvancedTask
             var contentTaskList = await GetContentTasks(viewModel);
             viewModel.ContentTaskList = contentTaskList;
 
-            var count = contentTaskList.Count(x => x.CanUserPublish);
-            if (count != 0)
-                viewModel.HasPublishAccess = true;
+            // Administrators can publish through this tool even when none of the visible rows allow it,
+            // which matters when "select all across pages" includes rows that are not on the current page.
+            viewModel.HasPublishAccess = _helper.IsAdminUser() || contentTaskList.Any(x => x.CanUserPublish);
         }
 
+        /// <summary>
+        /// Lists change approval tasks. This is a read-only request: nothing is changed or removed here.
+        /// </summary>
         [HttpGet]
         public async Task<IActionResult> ChangeApproval(int? page)
         {
             var viewModel = new AdvancedTaskIndexViewData(LanguageBranches(string.Empty), _configuration)
             {
                 QueryString = HttpContext.Request.QueryString.ToString(),
-                PageNumber = page ?? 1
+                PageNumber = Math.Max(1, page ?? 1)
             };
 
             ViewBag.Page = "changeapproval";
 
-            var assemblies = AppDomain.CurrentDomain.GetAssemblies().Where(a => !string.IsNullOrEmpty(a.FullName) && a.FullName.Contains("EPiServer.ChangeApproval"));
-
-            if (!assemblies.Any())
+            if (!ChangeApprovalDetector.IsInstalled)
             {
-                var deleteChangeApprovalTasks = _configuration.DeleteChangeApprovalTasks;
-                if (deleteChangeApprovalTasks)
-                {
-                    var changeTasks = await GetChangeApprovalTasks(viewModel);
-                    var ids = changeTasks.Select(contentTask => contentTask.ApprovalId).ToList();
-                    await AbortTasks(ids);
-                }
-
                 await ChangeApprovalModel(viewModel);
                 return View("Index", viewModel);
             }
 
             ViewBag.ChangeApproval = true;
-            var approvalTasks = await GetChangeApprovalTasks(viewModel);
-            viewModel.ContentTaskList = approvalTasks;
+            viewModel.ContentTaskList = await GetChangeApprovalTasks(viewModel);
 
             return View(viewModel);
         }
 
+        /// <summary>
+        /// Aborts change approval tasks that were left behind after the EPiServer.ChangeApproval package was removed.
+        /// Administrators only, opt-in through <see cref="AdvancedTaskManagerOptions.DeleteChangeApprovalTasks"/>.
+        /// </summary>
         [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> CleanupChangeApprovalTasks()
+        {
+            if (!_helper.IsAdminUser())
+                return Forbid();
+
+            if (!_configuration.DeleteChangeApprovalTasks)
+                return BadRequest(new { message = "Cleanup of change approval tasks is disabled. Set DeleteChangeApprovalTasks to true to enable it." });
+
+            if (ChangeApprovalDetector.IsInstalled)
+                return BadRequest(new { message = "EPiServer.ChangeApproval is installed, so these tasks are not orphaned." });
+
+            const int batchSize = 100;
+            var userName = PrincipalAccessor.Current.Identity?.Name;
+            var aborted = 0;
+
+            for (var round = 0; round < 50; round++)
+            {
+                var query = new ApprovalQuery
+                {
+                    Status = ApprovalStatus.InReview,
+                    Reference = new Uri("changeapproval:")
+                };
+
+                var batch = await _approvalRepository.ListAsync(query, 0, batchSize);
+                var ids = batch.PagedResult.Where(t => t is not ContentApproval).Select(t => t.ID).ToList();
+                if (ids.Count == 0)
+                    break;
+
+                await _approvalEngine.AbortAsync(ids, userName);
+                aborted += ids.Count;
+            }
+
+            _logger.Information($"ATM - {userName} aborted {aborted} orphaned change approval task(s).");
+            return Json(new { aborted });
+        }
+        // ------------------------------------------------------------------ actions
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> ApproveContentTasks([FromBody] ApprovalData approvalData)
         {
-            ViewBag.Page = "contentapproval";
-            if (approvalData != null && !string.IsNullOrEmpty(approvalData.TaskValues))
-            {
-                if (string.IsNullOrEmpty(approvalData.ApprovalComment))
-                    approvalData.ApprovalComment = "Approved Through Advanced Task Manager";
+            if (approvalData == null || string.IsNullOrWhiteSpace(approvalData.TaskValues))
+                return BadRequest();
 
-                await ApproveContent(approvalData.TaskValues, approvalData.ApprovalComment, approvalData.PublishContent, approvalData.ScheduledPublishDate);
-            }
-            return Json("Ok");
+            var comment = string.IsNullOrWhiteSpace(approvalData.ApprovalComment) ? DefaultApprovalComment : approvalData.ApprovalComment;
+
+            // Normalise to UTC. A value without a time zone is treated as server local time.
+            var scheduledUtc = approvalData.ScheduledPublishDate?.ToUniversalTime();
+
+            var result = await ApproveContent(approvalData.TaskValues, comment, approvalData.PublishContent, scheduledUtc);
+            return Json(result);
         }
 
         /// <summary>
         /// Returns all approval IDs matching the current filters, for client-side select-all-across-pages.
         /// </summary>
         [HttpGet]
-        public async Task<IActionResult> GetAllTaskIds(string language, string status, string contentType, string siteId, string contentFilter)
+        public async Task<IActionResult> GetAllTaskIds(string? language, string? status, string? contentType, string? siteId, string? contentFilter)
         {
-            var safeStatus = ValidStatuses.Contains(status ?? "") ? (status ?? "inreview") : "inreview";
-            var safeContentType = ValidContentTypes.Contains(contentType ?? "") ? (contentType ?? "") : "";
-            if (!string.IsNullOrEmpty(siteId) && !Guid.TryParse(siteId, out _))
-                return BadRequest();
-            var safeSiteId = siteId ?? "";
-            var safeContentFilter = string.IsNullOrEmpty(contentFilter) ? "" : contentFilter.Trim().Substring(0, Math.Min(contentFilter.Trim().Length, 200));
+            var safeStatus = TaskFilters.NormalizeStatus(status);
+            var safeContentType = TaskFilters.NormalizeContentType(contentType);
+            var safeSiteId = TaskFilters.NormalizeText(siteId);
+            var safeContentFilter = TaskFilters.NormalizeText(contentFilter);
 
-            var languageBranches = LanguageBranches(language);
-            var selectedLanguage = languageBranches.FirstOrDefault(x => x.Selected);
+            var selectedLanguage = LanguageBranches(language).FirstOrDefault(x => x.Selected);
             if (selectedLanguage?.Language == null)
-                return Json(Array.Empty<int>());
+                return Json(new { ids = Array.Empty<int>(), truncated = false });
 
             var query = BuildApprovalQuery(safeStatus, selectedLanguage.Language.LanguageID);
             var allFromRepo = await _approvalRepository.ListAsync(query, 0, MaxFetchCount);
             var ids = new List<int>();
 
+            var needsContent = safeContentType.Length > 0 || safeSiteId.Length > 0 || safeContentFilter.Length > 0;
+
             foreach (var task in allFromRepo.PagedResult)
             {
-                if (!(task is ContentApproval approval)) continue;
+                if (task is not ContentApproval approval) continue;
 
-                if (!string.IsNullOrEmpty(safeContentType) || !string.IsNullOrEmpty(safeSiteId) || !string.IsNullOrEmpty(safeContentFilter))
+                if (needsContent)
                 {
-                    _contentRepository.TryGet(approval.ContentLink, out IContent content);
+                    _contentRepository.TryGet(approval.ContentLink, out IContent? content);
                     if (content == null) continue;
 
-                    if (!string.IsNullOrEmpty(safeContentType) && !MatchesContentType(content, safeContentType)) continue;
-                    if (!string.IsNullOrEmpty(safeContentFilter) && !MatchesContentFilter(content, safeContentFilter)) continue;
-                    if (!string.IsNullOrEmpty(safeSiteId) && !MatchesSite(content, safeSiteId)) continue;
+                    if (safeContentType.Length > 0 && !MatchesContentType(content, safeContentType)) continue;
+                    if (safeContentFilter.Length > 0 && !MatchesContentFilter(content, safeContentFilter)) continue;
+                    if (safeSiteId.Length > 0 && !MatchesSite(content, safeSiteId)) continue;
                 }
 
                 ids.Add(task.ID);
             }
 
-            return Json(ids);
+            return Json(new { ids, truncated = allFromRepo.TotalCount > MaxFetchCount });
         }
 
         /// <summary>
@@ -211,32 +247,33 @@ namespace AdvancedTaskManager.Features.AdvancedTask
         [HttpGet]
         public IActionResult GetRootPages()
         {
-            var sites = _siteDefinitionRepository.List().OrderBy(s => s.Name).ToList();
             var result = new List<object>();
 
-            foreach (var site in sites)
+            foreach (var application in _applicationRepository.List().OrderBy(GetApplicationDisplayName))
             {
-                if (ContentReference.IsNullOrEmpty(site.StartPage)) continue;
-                _contentRepository.TryGet(site.StartPage, out PageData startPage);
-                if (startPage == null) continue;
+                var entryPoint = GetEntryPoint(application);
+                if (ContentReference.IsNullOrEmpty(entryPoint)) continue;
+
+                _contentRepository.TryGet(entryPoint, out PageData? startPage);
+                if (startPage == null || !_helper.HasAccess(startPage, AccessLevel.Read)) continue;
 
                 result.Add(new
                 {
                     contentId = startPage.ContentLink.ID,
-                    name = site.Name,
-                    hasChildren = _contentRepository.GetChildren<PageData>(site.StartPage).Any()
+                    name = GetApplicationDisplayName(application),
+                    hasChildren = HasChildPages(entryPoint)
                 });
             }
 
-            if (!result.Any() && !ContentReference.IsNullOrEmpty(ContentReference.StartPage))
+            if (result.Count == 0 && !ContentReference.IsNullOrEmpty(ContentReference.StartPage))
             {
-                _contentRepository.TryGet(ContentReference.StartPage, out PageData startPage);
-                if (startPage != null)
+                _contentRepository.TryGet(ContentReference.StartPage, out PageData? startPage);
+                if (startPage != null && _helper.HasAccess(startPage, AccessLevel.Read))
                     result.Add(new
                     {
                         contentId = startPage.ContentLink.ID,
                         name = startPage.Name,
-                        hasChildren = _contentRepository.GetChildren<PageData>(ContentReference.StartPage).Any()
+                        hasChildren = HasChildPages(ContentReference.StartPage)
                     });
             }
 
@@ -245,29 +282,31 @@ namespace AdvancedTaskManager.Features.AdvancedTask
 
         /// <summary>
         /// Returns immediate child pages of the given parent for the page hierarchy tree.
+        /// Pages the current user cannot read are left out.
         /// </summary>
         [HttpGet]
-        public IActionResult GetPageChildren(int parentId, string language)
+        public IActionResult GetPageChildren(int parentId, string? language)
         {
             if (parentId <= 0) return Json(Array.Empty<object>());
-            var parentRef = new ContentReference(parentId);
 
             IEnumerable<PageData> children;
             try
             {
-                children = _contentRepository.GetChildren<PageData>(parentRef);
+                children = _contentRepository.GetChildren<PageData>(new ContentReference(parentId));
             }
-            catch
+            catch (Exception ex)
             {
+                _logger.Warning($"ATM - Could not load children of content {parentId}", ex);
                 children = Enumerable.Empty<PageData>();
             }
 
             var result = children
+                .Where(p => _helper.HasAccess(p, AccessLevel.Read))
                 .Select(p => new
                 {
                     contentId = p.ContentLink.ID,
                     name = p.Name,
-                    hasChildren = _contentRepository.GetChildren<PageData>(p.ContentLink).Any()
+                    hasChildren = HasChildPages(p.ContentLink)
                 })
                 .ToList();
 
@@ -278,19 +317,19 @@ namespace AdvancedTaskManager.Features.AdvancedTask
         /// Approves all pending blocks and media referenced by the specified content item for the given languages.
         /// </summary>
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> ApprovePageDependencies([FromBody] PageDependencyData data)
         {
             if (data == null || data.ContentId <= 0)
                 return BadRequest();
 
-            if (string.IsNullOrEmpty(data.ApprovalComment))
-                data.ApprovalComment = "Approved Through Advanced Task Manager";
+            var comment = string.IsNullOrWhiteSpace(data.ApprovalComment) ? DefaultApprovalComment : data.ApprovalComment;
 
             var enabledLanguageIds = _languageBranchRepository.ListEnabled()
                 .Select(l => l.LanguageID)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-            var selectedLanguages = (data.Languages ?? Array.Empty<string>())
+            var selectedLanguages = data.Languages
                 .Where(l => !string.IsNullOrEmpty(l) && enabledLanguageIds.Contains(l))
                 .Distinct()
                 .ToList();
@@ -301,8 +340,8 @@ namespace AdvancedTaskManager.Features.AdvancedTask
                 if (first != null) selectedLanguages.Add(first.LanguageID);
             }
 
-            _contentRepository.TryGet(new ContentReference(data.ContentId), out IContent content);
-            if (content == null)
+            _contentRepository.TryGet(new ContentReference(data.ContentId), out IContent? content);
+            if (content == null || !_helper.HasAccess(content, AccessLevel.Read))
                 return Json(new { success = false, message = "Content not found." });
 
             var dependencyRefs = GetContentDependencies(content);
@@ -311,7 +350,8 @@ namespace AdvancedTaskManager.Features.AdvancedTask
 
             var dependencyIds = dependencyRefs.Select(r => r.ID).ToHashSet();
             var isAdminUser = _helper.IsAdminUser();
-            var approvedCount = 0;
+            var userName = PrincipalAccessor.Current.Identity?.Name;
+            var result = new ApprovalResult();
 
             foreach (var lang in selectedLanguages)
             {
@@ -322,59 +362,165 @@ namespace AdvancedTaskManager.Features.AdvancedTask
                     Reference = new Uri("content:"),
                 };
                 if (!isAdminUser)
-                    query.Username = PrincipalAccessor.Current.Identity?.Name;
+                    query.Username = userName;
 
                 var allApprovals = await _approvalRepository.ListAsync(query, 0, MaxFetchCount);
 
                 foreach (var task in allApprovals.PagedResult)
                 {
-                    if (!(task is ContentApproval approval)) continue;
+                    if (task is not ContentApproval approval) continue;
                     if (!dependencyIds.Contains(approval.ContentLink.ID)) continue;
 
-                    try
-                    {
-                        await _approvalEngine.ForceApproveAsync(task.ID, PrincipalAccessor.Current.Identity?.Name, data.ApprovalComment);
-                        approvedCount++;
-
-                        if (data.PublishContent)
-                        {
-                            _contentRepository.TryGet(approval.ContentLink, out IContent depContent);
-                            if (depContent != null && _helper.CanUserPublish(depContent))
-                            {
-                                try
-                                {
-                                    switch (depContent)
-                                    {
-                                        case PageData page:
-                                            _contentRepository.Save(page.CreateWritableClone(), SaveAction.Publish, AccessLevel.Publish);
-                                            break;
-                                        case BlockData block:
-                                            _contentRepository.Save(block.CreateWritableClone() as IContent, SaveAction.Publish, AccessLevel.Publish);
-                                            break;
-                                        case ImageData image:
-                                            _contentRepository.Save(image.CreateWritableClone() as IContent, SaveAction.Publish, AccessLevel.Publish);
-                                            break;
-                                        case MediaData media:
-                                            _contentRepository.Save(media.CreateWritableClone() as IContent, SaveAction.Publish, AccessLevel.Publish);
-                                            break;
-                                    }
-                                }
-                                catch (Exception pubEx)
-                                {
-                                    _logger.Error($"ATM - Error publishing dependency {approval.ContentLink.ID}", pubEx);
-                                }
-                            }
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.Error($"ATM - Error approving dependency task {task.ID}", ex);
-                    }
+                    await ApproveSingle(approval, comment, data.PublishContent, null, result, userName);
                 }
             }
 
-            return Json(new { success = true, approved = approvedCount });
+            return Json(new
+            {
+                success = true,
+                approved = result.Approved,
+                published = result.Published,
+                issues = result.Issues
+            });
         }
+
+        // ------------------------------------------------------------------ approving / publishing
+
+        private async Task<ApprovalResult> ApproveContent(string values, string approvalComment, bool publishContent, DateTime? scheduledUtc)
+        {
+            var result = new ApprovalResult();
+            var userName = PrincipalAccessor.Current.Identity?.Name;
+
+            foreach (var approvalId in TaskFilters.ParseIds(values, MaxFetchCount))
+            {
+                try
+                {
+                    var approval = await _approvalRepository.GetAsync(approvalId);
+                    if (approval is not ContentApproval contentApproval)
+                    {
+                        result.Issues.Add(new ApprovalIssue(approvalId, "Task not found, or it is not a content approval task."));
+                        continue;
+                    }
+
+                    await ApproveSingle(contentApproval, approvalComment, publishContent, scheduledUtc, result, userName);
+                }
+                catch (Exception ex)
+                {
+                    _logger.Error($"ATM - Error approving content for approvalId: {approvalId}", ex);
+                    result.Issues.Add(new ApprovalIssue(approvalId, "Unexpected error while approving. See the log for details."));
+                }
+            }
+
+            return result;
+        }
+        /// <summary>
+        /// Force approves one content approval after checking that the current user is allowed to,
+        /// and optionally publishes or schedules the content.
+        /// </summary>
+        private async Task ApproveSingle(
+            ContentApproval approval,
+            string comment,
+            bool publishContent,
+            DateTime? scheduledUtc,
+            ApprovalResult result,
+            string? userName)
+        {
+            try
+            {
+                _contentRepository.TryGet(approval.ContentLink, out IContent? content);
+                if (content == null)
+                {
+                    result.Issues.Add(new ApprovalIssue(approval.ID, "The content could not be found."));
+                    return;
+                }
+
+                // Same rule as the built-in UI: approving a whole sequence needs Administer access.
+                if (!_helper.CanUserApprove(content))
+                {
+                    result.Issues.Add(new ApprovalIssue(approval.ID, $"You need Administer access to approve '{content.Name}'."));
+                    return;
+                }
+
+                if (approval.Status != ApprovalStatus.Approved)
+                    await _approvalEngine.ForceApproveAsync(approval.ID, userName, comment);
+
+                result.Approved++;
+
+                if (!publishContent)
+                    return;
+
+                if (!_helper.CanUserPublish(content))
+                {
+                    result.Issues.Add(new ApprovalIssue(approval.ID, $"'{content.Name}' was approved but not published: you do not have publish access."));
+                    return;
+                }
+
+                switch (PublishApproved(content, scheduledUtc))
+                {
+                    case PublishOutcome.Published:
+                        result.Published++;
+                        break;
+                    case PublishOutcome.Scheduled:
+                        result.Scheduled++;
+                        break;
+                    default:
+                        result.Issues.Add(new ApprovalIssue(approval.ID, $"'{content.Name}' was approved but its type cannot be published from here."));
+                        break;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.Error($"ATM - Error approving or publishing approvalId: {approval.ID} & contentId: {approval.ContentLink.ID}", ex);
+                result.Issues.Add(new ApprovalIssue(approval.ID, "Unexpected error while approving or publishing. See the log for details."));
+            }
+        }
+
+        private enum PublishOutcome
+        {
+            NotPublished,
+            Published,
+            Scheduled
+        }
+
+        /// <summary>
+        /// Publishes the approved version, or schedules it when a future UTC date is given.
+        /// Scheduling uses <see cref="SaveAction.Schedule"/> so the live version stays online until the start date.
+        /// </summary>
+        private PublishOutcome PublishApproved(IContent content, DateTime? scheduledUtc)
+        {
+            var clone = CreateWritableClone(content);
+            if (clone == null)
+                return PublishOutcome.NotPublished;
+
+            if (scheduledUtc.HasValue && scheduledUtc.Value > DateTime.UtcNow && clone is IVersionable versionable)
+            {
+                versionable.StartPublish = scheduledUtc.Value;
+                _contentRepository.Save(clone, SaveAction.Schedule, AccessLevel.Publish);
+                return PublishOutcome.Scheduled;
+            }
+
+            _contentRepository.Save(clone, SaveAction.Publish, AccessLevel.Publish);
+            return PublishOutcome.Published;
+        }
+
+        private static IContent? CreateWritableClone(IContent content)
+        {
+            switch (content)
+            {
+                case PageData page:
+                    return page.CreateWritableClone();
+                case BlockData block:
+                    return block.CreateWritableClone() as IContent;
+                case ImageData image:
+                    return image.CreateWritableClone() as IContent;
+                case MediaData media:
+                    return media.CreateWritableClone() as IContent;
+                default:
+                    return null;
+            }
+        }
+
+        // ------------------------------------------------------------------ querying
 
         private async Task<List<ContentTask>> GetContentTasks(AdvancedTaskIndexViewData model)
         {
@@ -384,9 +530,9 @@ namespace AdvancedTaskManager.Features.AdvancedTask
 
             var query = BuildApprovalQuery(model.SelectedStatus, selectedLanguage.Language.LanguageID);
 
-            bool hasExtraFilters = !string.IsNullOrEmpty(model.SelectedContentType)
-                || !string.IsNullOrEmpty(model.SelectedSiteId)
-                || !string.IsNullOrEmpty(model.ContentFilterText);
+            var hasExtraFilters = !string.IsNullOrEmpty(model.SelectedContentType)
+                                  || !string.IsNullOrEmpty(model.SelectedSiteId)
+                                  || !string.IsNullOrEmpty(model.ContentFilterText);
 
             IEnumerable<Approval> approvals;
 
@@ -394,6 +540,8 @@ namespace AdvancedTaskManager.Features.AdvancedTask
             {
                 var allList = await _approvalRepository.ListAsync(query, 0, MaxFetchCount);
                 approvals = allList.PagedResult;
+                model.ResultsTruncated = allList.TotalCount > MaxFetchCount;
+                model.MaxScannedItems = MaxFetchCount;
             }
             else
             {
@@ -402,13 +550,13 @@ namespace AdvancedTaskManager.Features.AdvancedTask
                 model.TotalItemsCount = Convert.ToInt32(pagedList.TotalCount);
             }
 
-            var allFilteredTasks = new List<ContentTask>();
+            var tasks = new List<ContentTask>();
 
             foreach (var task in approvals)
             {
-                if (!(task is ContentApproval approval)) continue;
+                if (task is not ContentApproval approval) continue;
 
-                _contentRepository.TryGet(approval.ContentLink, out IContent content);
+                _contentRepository.TryGet(approval.ContentLink, out IContent? content);
                 if (content == null) continue;
 
                 if (hasExtraFilters)
@@ -434,27 +582,27 @@ namespace AdvancedTaskManager.Features.AdvancedTask
                 SetDeadlineInfo(customTask, content, model);
                 SetSiteInfo(customTask, content);
 
-                var id = content.ContentLink.ID.ToString();
-                customTask = await _notificationHandler.GetNotifications(id, customTask, true);
-
-                allFilteredTasks.Add(customTask);
+                tasks.Add(customTask);
             }
 
             if (hasExtraFilters)
             {
-                model.TotalItemsCount = allFilteredTasks.Count;
-                return allFilteredTasks
+                model.TotalItemsCount = tasks.Count;
+                tasks = tasks
                     .Skip((model.PageNumber - 1) * model.PageSize)
                     .Take(model.PageSize)
                     .ToList();
             }
 
-            return allFilteredTasks;
+            // Only the rows that are shown get their notifications flagged and marked as read.
+            await _notificationHandler.ApplyUnreadState(tasks, true);
+
+            return tasks;
         }
 
         private ApprovalQuery BuildApprovalQuery(string status, string languageId)
         {
-            var approvalStatus = string.Equals(status, "approved", StringComparison.OrdinalIgnoreCase)
+            var approvalStatus = status == TaskFilters.StatusApproved
                 ? ApprovalStatus.Approved
                 : ApprovalStatus.InReview;
 
@@ -465,14 +613,13 @@ namespace AdvancedTaskManager.Features.AdvancedTask
                 Reference = new Uri("content:"),
             };
 
-            var isAdminUser = _helper.IsAdminUser();
-            if (!isAdminUser)
+            if (!_helper.IsAdminUser())
                 query.Username = PrincipalAccessor.Current.Identity?.Name;
 
             return query;
         }
 
-        private bool MatchesContentType(IContent content, string contentType) =>
+        private static bool MatchesContentType(IContent content, string contentType) =>
             contentType switch
             {
                 "page" => content is PageData,
@@ -481,28 +628,32 @@ namespace AdvancedTaskManager.Features.AdvancedTask
                 _ => true
             };
 
-        private bool MatchesContentFilter(IContent content, string filter)
+        private static bool MatchesContentFilter(IContent content, string filter)
         {
             if (int.TryParse(filter, out var filterId))
                 return content.ContentLink.ID == filterId;
             return content.Name.Contains(filter, StringComparison.OrdinalIgnoreCase);
         }
 
-        private bool MatchesSite(IContent content, string siteId)
+        private bool MatchesSite(IContent content, string siteName)
         {
-            if (!Guid.TryParse(siteId, out var siteGuid)) return true;
-            try
-            {
-                var site = _siteDefinitionResolver.GetByContent(content.ContentLink, false, false);
-                return site?.Id == siteGuid;
-            }
-            catch
-            {
-                return false;
-            }
+            return string.Equals(ResolveApplication(content)?.Name, siteName, StringComparison.OrdinalIgnoreCase);
         }
 
-        private void SetContentTypeAndIcon(ContentTask customTask, IContent content)
+        private Application? ResolveApplication(IContent content)
+        {
+            try
+            {
+                return _applicationResolver.GetByContent(content.ContentLink, false);
+            }
+            catch (Exception ex)
+            {
+                // non-critical: the site is only used for display and filtering
+                _logger.Debug($"ATM - Could not resolve the site for content {content.ContentLink.ID}", ex);
+                return null;
+            }
+        }
+        private static void SetContentTypeAndIcon(ContentTask customTask, IContent content)
         {
             if (content is PageData)
             {
@@ -542,11 +693,11 @@ namespace AdvancedTaskManager.Features.AdvancedTask
         {
             if (!model.AddContentApprovalDeadlineProperty) return;
 
-            var propertyData = content.Property.Get(ContentApprovalDeadlinePropertyName) ?? content.Property[ContentApprovalDeadlinePropertyName];
-            if (propertyData == null) return;
-
-            DateTime.TryParse(propertyData.ToString(), out var dateValue);
-            if (dateValue == DateTime.MinValue || string.IsNullOrEmpty(customTask.Type)) return;
+            // Read the typed value instead of parsing ToString(), which depends on the server culture.
+            if (content.Property[ContentApprovalDeadlinePropertyName]?.Value is not DateTime dateValue
+                || dateValue == DateTime.MinValue
+                || string.IsNullOrEmpty(customTask.Type))
+                return;
 
             customTask.Deadline = dateValue;
             var days = DateTime.Now.CountDaysInRange(dateValue);
@@ -559,82 +710,11 @@ namespace AdvancedTaskManager.Features.AdvancedTask
 
         private void SetSiteInfo(ContentTask customTask, IContent content)
         {
-            try
-            {
-                var site = _siteDefinitionResolver.GetByContent(content.ContentLink, false, false);
-                if (site != null)
-                {
-                    customTask.SiteName = site.Name;
-                    customTask.SiteId = site.Id;
-                }
-            }
-            catch
-            {
-                // non-critical: site info is for display only
-            }
-        }
+            var application = ResolveApplication(content);
+            if (application == null) return;
 
-        private async Task ApproveContent(string values, string approvalComment, bool publishContent, DateTime? scheduledPublishDate)
-        {
-            if (string.IsNullOrEmpty(values)) return;
-
-            var ids = values.Split(new[] { "," }, StringSplitOptions.RemoveEmptyEntries).Distinct().ToList();
-
-            foreach (var id in ids)
-            {
-                int.TryParse(id, out var approvalId);
-                if (approvalId == 0) continue;
-
-                try
-                {
-                    var approval = await _approvalRepository.GetAsync(approvalId);
-                    await _approvalEngine.ForceApproveAsync(approvalId, PrincipalAccessor.Current.Identity?.Name, approvalComment);
-
-                    if (approval is ContentApproval contentApproval && publishContent)
-                    {
-                        _contentRepository.TryGet(contentApproval.ContentLink, out IContent content);
-                        if (content == null || !_helper.CanUserPublish(content)) continue;
-
-                        try
-                        {
-                            IContent clone = null;
-                            switch (content)
-                            {
-                                case PageData page:
-                                    clone = page.CreateWritableClone();
-                                    break;
-                                case BlockData block:
-                                    clone = block.CreateWritableClone() as IContent;
-                                    break;
-                                case ImageData image:
-                                    clone = image.CreateWritableClone() as IContent;
-                                    break;
-                                case MediaData media:
-                                    clone = media.CreateWritableClone() as IContent;
-                                    break;
-                            }
-
-                            if (clone == null) continue;
-
-                            if (scheduledPublishDate.HasValue && scheduledPublishDate.Value > DateTime.UtcNow)
-                            {
-                                if (clone is IVersionable versionable)
-                                    versionable.StartPublish = scheduledPublishDate.Value;
-                            }
-
-                            _contentRepository.Save(clone, SaveAction.Publish, AccessLevel.Publish);
-                        }
-                        catch (Exception ex)
-                        {
-                            _logger.Error($"ATM - Error publishing content after approval for approvalId: {approvalId} & contentId: {contentApproval.ContentLink.ID}", ex);
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    _logger.Error($"ATM - Error approving content for approvalId: {approvalId}", ex);
-                }
-            }
+            customTask.SiteName = GetApplicationDisplayName(application);
+            customTask.SiteId = application.Name;
         }
 
         private List<ContentReference> GetContentDependencies(IContent content)
@@ -660,16 +740,17 @@ namespace AdvancedTaskManager.Features.AdvancedTask
                             refs.Add(cr);
                     }
                 }
-                catch
+                catch (Exception ex)
                 {
-                    // skip unreadable properties
+                    // skip properties that cannot be read
+                    _logger.Debug($"ATM - Could not read property '{prop.Name}' on content {content.ContentLink.ID}", ex);
                 }
             }
 
             var filteredRefs = new List<ContentReference>();
             foreach (var r in refs)
             {
-                _contentRepository.TryGet(r, out IContent depContent);
+                _contentRepository.TryGet(r, out IContent? depContent);
                 if (depContent is BlockData || depContent is ImageData || depContent is MediaData)
                     filteredRefs.Add(r);
             }
@@ -685,8 +766,7 @@ namespace AdvancedTaskManager.Features.AdvancedTask
                 Reference = new Uri("changeapproval:")
             };
 
-            var isAdminUser = _helper.IsAdminUser();
-            if (!isAdminUser)
+            if (!_helper.IsAdminUser())
                 query.Username = PrincipalAccessor.Current.Identity?.Name;
 
             var list = await _approvalRepository.ListAsync(query, (model.PageNumber - 1) * model.PageSize, model.PageSize);
@@ -696,8 +776,9 @@ namespace AdvancedTaskManager.Features.AdvancedTask
 
             foreach (var task in list.PagedResult)
             {
-                IContent content = null;
-                var id = task.ID.ToString();
+                if (task is ContentApproval) continue;
+
+                IContent? content = null;
 
                 var customTask = new ContentTask
                 {
@@ -707,56 +788,59 @@ namespace AdvancedTaskManager.Features.AdvancedTask
                     URL = new ContentReference(task.ID).GetEditUrl().Replace(".contentdata:", ".changeapproval:")
                 };
 
-                if (!(task is ContentApproval))
+                var taskDetails = _changeTaskHelper.GetData(task.ID);
+                if (taskDetails != null)
                 {
-                    var taskDetails = _changeTaskHelper.GetData(task.ID);
-
-                    if (taskDetails != null)
-                    {
-                        customTask.Type = taskDetails.Type;
-                        customTask.ContentName = taskDetails.Name;
-                        customTask.Details = taskDetails.Details;
-                    }
-
-                    if (task.Reference != null && !string.IsNullOrEmpty(task.Reference.AbsolutePath))
-                    {
-                        var pageId = task.Reference.AbsolutePath.Replace("/", "");
-                        int.TryParse(pageId, out var contentId);
-                        if (contentId != 0)
-                            _contentRepository.TryGet(new ContentReference(contentId), out content);
-                    }
-
-                    if (content != null)
-                    {
-                        customTask.ContentReference = content.ContentLink;
-                        customTask.ContentType = GetTypeContent(content);
-                    }
-
-                    customTask = await _notificationHandler.GetNotifications(id, customTask, false);
-                    taskList.Add(customTask);
+                    customTask.Type = taskDetails.Type;
+                    customTask.ContentName = taskDetails.Name;
+                    customTask.Details = taskDetails.Details;
                 }
+
+                if (task.Reference != null && !string.IsNullOrEmpty(task.Reference.AbsolutePath))
+                {
+                    var pageId = task.Reference.AbsolutePath.Replace("/", "");
+                    if (int.TryParse(pageId, out var contentId) && contentId != 0)
+                        _contentRepository.TryGet(new ContentReference(contentId), out content);
+                }
+
+                if (content != null)
+                {
+                    customTask.ContentReference = content.ContentLink;
+                    customTask.ContentType = GetTypeContent(content);
+                }
+
+                taskList.Add(customTask);
             }
+
+            await _notificationHandler.ApplyUnreadState(taskList, false);
 
             return taskList;
         }
 
-        private async Task AbortTasks(List<int> ids)
-        {
-            await _approvalEngine.AbortAsync(ids, PrincipalAccessor.Current.Identity?.Name);
-        }
+        // ------------------------------------------------------------------ helpers
 
         private List<SiteOption> GetSiteOptions(string selectedSiteId)
         {
-            return _siteDefinitionRepository.List()
-                .OrderBy(s => s.Name)
-                .Select(s => new SiteOption
+            return _applicationRepository.List()
+                .Where(a => a is IRoutableApplication)
+                .OrderBy(GetApplicationDisplayName)
+                .Select(a => new SiteOption
                 {
-                    SiteId = s.Id.ToString(),
-                    SiteName = s.Name,
-                    Selected = s.Id.ToString().Equals(selectedSiteId, StringComparison.OrdinalIgnoreCase)
+                    SiteId = a.Name,
+                    SiteName = GetApplicationDisplayName(a),
+                    Selected = a.Name.Equals(selectedSiteId, StringComparison.OrdinalIgnoreCase)
                 })
                 .ToList();
         }
+
+        private static string GetApplicationDisplayName(Application application) =>
+            string.IsNullOrWhiteSpace(application.DisplayName) ? application.Name : application.DisplayName;
+
+        private static ContentReference GetEntryPoint(Application application) =>
+            application is IRoutableApplication routable ? routable.EntryPoint : ContentReference.EmptyReference;
+
+        private bool HasChildPages(ContentReference parent) =>
+            _contentRepository.GetChildren<PageData>(parent).Any();
 
         private string GetTypeContent(IContent content)
         {
@@ -796,7 +880,7 @@ namespace AdvancedTaskManager.Features.AdvancedTask
             return contentName;
         }
 
-        private List<LanguageBranchOption> LanguageBranches(string language)
+        private List<LanguageBranchOption> LanguageBranches(string? language)
         {
             var toReturn = new List<LanguageBranchOption>();
             var enabledLanguages = _languageBranchRepository.ListEnabled();
@@ -822,12 +906,12 @@ namespace AdvancedTaskManager.Features.AdvancedTask
                     {
                         languageBranchOption.Selected = true;
                     }
-                    else if (firstEnabled.LanguageID == languageBranch.LanguageID)
+                    else if (firstEnabled?.LanguageID == languageBranch.LanguageID)
                     {
                         languageBranchOption.Selected = true;
                     }
                 }
-                else if (firstEnabled.LanguageID == languageBranch.LanguageID)
+                else if (firstEnabled?.LanguageID == languageBranch.LanguageID)
                 {
                     languageBranchOption.Selected = true;
                 }

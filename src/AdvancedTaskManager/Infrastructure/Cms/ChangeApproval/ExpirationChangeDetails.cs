@@ -1,5 +1,10 @@
-﻿using System;
+// Ported change approval code: 'not found' is expressed as null throughout.
+// Nullable reference types are intentionally not enforced in this file.
+#nullable disable
+using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Net;
 using AdvancedTaskManager.Features.AdvancedTask;
 using EPiServer.Logging;
 using Newtonsoft.Json;
@@ -34,17 +39,13 @@ namespace AdvancedTaskManager.Infrastructure.Cms.ChangeApproval
                     if (dictionary1.ContainsKey(interceptProperty))
                     {
                         var oldValue = dictionary1[interceptProperty];
-                        var newValue = dictionary2[interceptProperty];
+                        dictionary2.TryGetValue(interceptProperty, out var newValue);
 
                         var item = new ContentChangeDetails
                         {
                             Name = GetExpirationDateSettingCommand(interceptProperty.ToLowerInvariant()),
-                            OldValue = oldValue is DateTime oldValueDateTime
-                                ? oldValueDateTime.ToString("MMM dd, yyyy, h:mm:ss tt")
-                                : oldValue,
-                            NewValue = newValue is DateTime newValueDateTime
-                                ? newValueDateTime.ToString("MMM dd, yyyy, h:mm:ss tt")
-                                : newValue
+                            OldValue = FormatValue(oldValue),
+                            NewValue = FormatValue(newValue)
                         };
 
                         contentChangeDetailsList.Add(item);
@@ -56,6 +57,16 @@ namespace AdvancedTaskManager.Infrastructure.Cms.ChangeApproval
                 _logger.Error(ex.Message, ex);
             }
             return contentChangeDetailsList;
+        }
+
+        private static string FormatValue(object value)
+        {
+            return value switch
+            {
+                null => string.Empty,
+                DateTime dateTime => dateTime.ToString("MMM dd, yyyy, h:mm:ss tt", CultureInfo.InvariantCulture),
+                _ => WebUtility.HtmlEncode(Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty)
+            };
         }
 
         static string GetExpirationDateSettingCommand(string interceptProperty)

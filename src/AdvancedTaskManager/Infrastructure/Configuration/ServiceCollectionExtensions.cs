@@ -28,10 +28,10 @@ namespace AdvancedTaskManager.Infrastructure.Configuration
 
         public static IServiceCollection AddAdvancedTaskManager(this IServiceCollection services, Action<AdvancedTaskManagerOptions> setupAction, Action<AuthorizationPolicyBuilder> configurePolicy)
         {
-            services.AddSingleton<ChangeApprovalDynamicDataStoreFactory>();
             services.AddTransient<IUIHelper, UIHelper>();
             services.AddTransient<IChangeTaskHelper, ChangeTaskHelper>();
             services.AddTransient<IExpirationChangeDetails, ExpirationChangeDetails>();
+            services.AddSingleton<ChangeApprovalDynamicDataStoreFactory>();
             services.AddTransient<ICommandMetaDataRepository, DefaultCommandMetaDataRepository>();
             services.AddTransient<ILanguageChangeDetails, LanguageChangeDetails>();
             services.AddTransient<IApprovalCommandMapper, ApprovalCommandMapper>();
@@ -49,9 +49,6 @@ namespace AdvancedTaskManager.Infrastructure.Configuration
                         pm.Items.Add(new() { Name = Constants.ModuleName });
                     }
                 });
-
-            var providerOptions = new AdvancedTaskManagerOptions();
-            setupAction(providerOptions);
 
             services.AddOptions<AdvancedTaskManagerOptions>().Configure<IConfiguration>((options, configuration) =>
             {

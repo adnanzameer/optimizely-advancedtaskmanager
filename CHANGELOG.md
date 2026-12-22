@@ -2,6 +2,42 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Security
+
+- Force approving now requires Administer access to the content (administrators always allowed). Previously any user with access to the module could approve any approval by id. Only content approval tasks can be approved through the endpoint.
+- Fixed stored XSS: content names were assigned through `innerHTML` in the publish-warning panel, and page/language/expiration values in the Change Approval view were rendered unencoded.
+- The notification lookup uses parameterised SQL (usernames with an apostrophe no longer break it) and matches content ids exactly. Before, a `LIKE` pattern with `_` also matched other content ids and marked their notifications as read.
+- POST endpoints validate an antiforgery token (sent by the page as a request header).
+- JSON deserialization of change approval settings no longer honours embedded type names.
+- Bootstrap, jQuery and Feather icons are served from the module instead of a CDN, so the page works under a strict Content Security Policy and offline.
+- The page tree only lists pages the user can read.
+
+### Fixed
+
+- Scheduled publishing used `SaveAction.Publish` with a future `StartPublish`, which could take live content offline until the start time. It now uses `SaveAction.Schedule`, and the chosen time is sent and handled as UTC.
+- `DateTimeFormat` and `DateTimeFormatUserFriendly` options were silently ignored because the validator rejected every format.
+- The pager showed up to `2 x PageSize + 1` page links; it now shows a window of 2 pages on each side of the current page.
+- Content names containing `&`, `<` or quotes were shown double-encoded.
+- An empty `status` query value showed a bogus active-filter badge.
+- A warning is shown when filters are applied and more than 2000 tasks exist, and "select all" tells you when it was capped.
+- Approving now reports which items were approved, published, scheduled or skipped instead of always answering "Ok".
+- The approval deadline is read as a typed date instead of being parsed from text in the server culture.
+- Startup no longer saves every content type on every start, and one failing content type no longer stops the site from starting.
+- Notifications are looked up with one query per page instead of one per row, and only the rows that are shown are marked as read.
+
+### Changed
+
+- **Breaking default:** `DeleteChangeApprovalTasks` now defaults to `false`. Opening the Change Approval page no longer aborts tasks (a GET request must not change data). Cleanup is an explicit administrator-only `POST` (see the README).
+- The site filter now uses the CMS 13 application name instead of a site GUID, and uses `IApplicationRepository` / `IApplicationResolver` instead of the obsolete site definition APIs. Bookmarked `siteId` values from 4.1.0 need updating.
+- Nullable reference types are enforced for the feature code; the ported change approval files opt out explicitly.
+- Removed the unused `X.PagedList` dependency and the deprecated `iconUrl`.
+- `IUIHelper` gained `HasAccess` and `CanUserApprove`; `INotificationHandler` gained `ApplyUnreadState`.
+
+### Added
+
+- Unit test project (`tests/AdvancedTaskManager.Tests`).
 ## [4.1.0]
 
 ### Added

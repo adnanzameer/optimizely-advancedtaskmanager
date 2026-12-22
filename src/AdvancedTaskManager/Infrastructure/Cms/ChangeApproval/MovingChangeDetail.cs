@@ -1,5 +1,9 @@
-﻿using System;
+// Ported change approval code: 'not found' is expressed as null throughout.
+// Nullable reference types are intentionally not enforced in this file.
+#nullable disable
+using System;
 using System.Collections.Generic;
+using System.Net;
 using AdvancedTaskManager.Features.AdvancedTask;
 using EPiServer;
 using EPiServer.Core;
@@ -68,22 +72,22 @@ namespace AdvancedTaskManager.Infrastructure.Cms.ChangeApproval
 
         private string GetContentPath(IContent content)
         {
-            // Use the ContentLoader to get the content path
+            // Content names are editor controlled and the result is rendered as HTML, so every name is encoded.
             var parentReference = content.ParentLink;
 
-            var path = content.Name; // Start with the current content's name
+            var path = WebUtility.HtmlEncode(content.Name);
 
-            while (parentReference.ID != ContentReference.RootPage.ID)
+            while (!ContentReference.IsNullOrEmpty(parentReference) && parentReference.ID != ContentReference.RootPage.ID)
             {
                 var parentContent = _contentLoader.Get<IContent>(parentReference);
 
-                path = $"{parentContent.Name} > {path}";
+                path = $"{WebUtility.HtmlEncode(parentContent.Name)} &gt; {path}";
 
                 // Move up to the parent
                 parentReference = parentContent.ParentLink;
             }
 
-            return path + " >";
+            return path + " &gt;";
         }
 
         #endregion

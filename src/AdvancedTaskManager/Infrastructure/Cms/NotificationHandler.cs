@@ -1,7 +1,6 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Data;
-using System.Data.Common;
 using System.Linq;
 using System.Threading.Tasks;
 using AdvancedTaskManager.Features.AdvancedTask;
@@ -14,112 +13,129 @@ namespace AdvancedTaskManager.Infrastructure.Cms
 {
     public interface INotificationHandler
     {
+        /// <summary>
+        /// Flags a single task as having unread notifications and marks those notifications as read.
+        /// Prefer <see cref="ApplyUnreadState"/> when handling a list.
+        /// </summary>
         Task<ContentTask> GetNotifications(string id, ContentTask customTask, bool isContentQuery);
+
+        /// <summary>
+        /// Flags every task that has unread notifications for the current user and marks exactly those
+        /// notifications as read. Uses one query for the whole list.
+        /// </summary>
+        Task ApplyUnreadState(IReadOnlyCollection<ContentTask> tasks, bool isContentQuery);
     }
 
     public class NotificationHandler : INotificationHandler
     {
+        private const string ContentApprovalChannel = "epi-approval";
+        private const string ChangeApprovalChannel = "epi-changeapproval";
+
         private readonly IUserNotificationRepository _userNotificationRepository;
         private readonly IAsyncDatabaseExecutor _databaseExecutor;
+
         public NotificationHandler(IUserNotificationRepository userNotificationRepository, IAsyncDatabaseExecutor databaseExecutor)
         {
             _userNotificationRepository = userNotificationRepository;
             _databaseExecutor = databaseExecutor;
         }
+
         public async Task<ContentTask> GetNotifications(string id, ContentTask customTask, bool isContentQuery)
         {
-            if (PrincipalAccessor.Current.Identity != null && !string.IsNullOrEmpty(PrincipalAccessor.Current.Identity.Name))
+            if (!int.TryParse(id, out var key))
             {
-                var notifications = await GetNotifications(PrincipalAccessor.Current.Identity.Name, id, isContentQuery);
-
-                if (notifications?.PagedResult != null && notifications.PagedResult.Any())
-                {
-                    //Mark Notification Read
-                    foreach (var notification in notifications.PagedResult)
-                    {
-                        await _userNotificationRepository.MarkUserNotificationAsReadAsync(new NotificationUser(PrincipalAccessor.Current.Identity.Name), notification.ID);
-                    }
-
-                    customTask.NotificationUnread = true;
-                }
-                else
-                {
-                    customTask.NotificationUnread = false;
-                }
+                customTask.NotificationUnread = false;
+                return customTask;
             }
 
+            await ApplyAsync(new[] { (customTask, key) }, isContentQuery);
             return customTask;
         }
 
-        private async Task<PagedInternalNotificationMessageResult> GetNotifications(string user, string contentId, bool isContentQuery = true)
+        public Task ApplyUnreadState(IReadOnlyCollection<ContentTask> tasks, bool isContentQuery)
         {
-            return new PagedInternalNotificationMessageResult(await _databaseExecutor.ExecuteAsync(async () =>
-            {
-                var entries = new List<InternalNotificationMessage>();
-                var query = "SELECT pkID AS ID, Recipient, Sender, Channel, [Type], [Subject], Content, Sent, SendAt, Saved, [Read], Category FROM [tblNotificationMessage] " +
-                            $"WHERE Recipient = '{user}'";
-
-                if (isContentQuery)
-                {
-                    query = query + $"AND Content like '%\"contentLink\":\"{contentId}_%' " +
-                            "AND Content like '%status\":7%' " +
-                            "AND Channel = 'epi-approval' ";
-                }
-                else
-                {
-                    query = query + $"AND Content like '%\"ApprovalID\": {contentId},%' " +
-                            "AND Channel = 'epi-changeapproval' ";
-                }
-
-                query = query + "AND [Read] is NULL " +
-                        "order by Saved desc";
-
-                var command = _databaseExecutor.CreateCommand();
-                command.CommandText = query;
-                command.CommandType = CommandType.Text;
-
-                await using (var reader = await command.ExecuteReaderAsync().ConfigureAwait(false))
-                {
-                    while (await reader.ReadAsync())
-                    {
-                        entries.Add(Create(reader));
-                    }
-                }
-                return (IList<InternalNotificationMessage>)entries;
-            }).ConfigureAwait(false), 0L);
+            var keyed = tasks.Select(t => (t, isContentQuery ? t.ContentReference?.ID ?? 0 : t.ApprovalId));
+            return ApplyAsync(keyed.ToList(), isContentQuery);
         }
 
-
-        private static InternalNotificationMessage Create(DbDataReader reader)
+        private async Task ApplyAsync(IReadOnlyCollection<(ContentTask Task, int Key)> items, bool isContentQuery)
         {
-            var notificationMessage = new InternalNotificationMessage()
+            var userName = PrincipalAccessor.Current.Identity?.Name;
+
+            foreach (var item in items)
+                item.Task.NotificationUnread = false;
+
+            if (string.IsNullOrEmpty(userName) || items.Count == 0)
+                return;
+
+            var unread = await GetUnreadNotificationsAsync(userName, isContentQuery);
+            if (unread.Count == 0)
+                return;
+
+            var keys = items.Select(i => i.Key).ToHashSet();
+            var toMarkAsRead = new HashSet<int>();
+            var matchedKeys = new HashSet<int>();
+
+            foreach (var (notificationId, content) in unread)
             {
-                Recipient = Convert.ToString(reader["Recipient"]),
-                Sender = Convert.ToString(reader["Sender"]),
-                ChannelName = Convert.ToString(reader["Channel"]),
-                TypeName = Convert.ToString(reader["Type"]),
-                Subject = Convert.ToString(reader["Subject"]),
-                Content = Convert.ToString(reader["Content"]),
-                ID = Convert.ToInt32(reader["ID"]),
-                Saved = Convert.ToDateTime(reader["Saved"]).ToLocalTime()
-            };
-            var obj1 = reader["Sent"];
-            if (obj1 != DBNull.Value)
-                notificationMessage.Sent = Convert.ToDateTime(obj1).ToLocalTime();
+                var key = isContentQuery
+                    ? NotificationContentMatcher.GetContentId(content)
+                    : NotificationContentMatcher.GetApprovalId(content);
 
-            var obj2 = reader["SendAt"];
-            if (obj2 != DBNull.Value)
-                notificationMessage.SendAt = Convert.ToDateTime(obj2).ToLocalTime();
+                if (key.HasValue && keys.Contains(key.Value))
+                {
+                    matchedKeys.Add(key.Value);
+                    toMarkAsRead.Add(notificationId);
+                }
+            }
 
-            var obj3 = reader["Read"];
-            if (obj3 != DBNull.Value)
-                notificationMessage.Read = Convert.ToDateTime(obj3).ToLocalTime();
+            foreach (var item in items)
+                item.Task.NotificationUnread = matchedKeys.Contains(item.Key);
 
-            var obj4 = reader["Category"];
-            if (obj4 != DBNull.Value)
-                notificationMessage.Category = new Uri(Convert.ToString(obj4) ?? string.Empty);
+            var recipient = new NotificationUser(userName);
+            foreach (var notificationId in toMarkAsRead)
+                await _userNotificationRepository.MarkUserNotificationAsReadAsync(recipient, notificationId);
+        }
 
-            return notificationMessage;
+        private async Task<List<(int Id, string Content)>> GetUnreadNotificationsAsync(string userName, bool isContentQuery)
+        {
+            // All values that vary are passed as parameters. The remaining SQL text is constant.
+            var sql = "SELECT pkID, Content FROM [tblNotificationMessage] " +
+                      "WHERE Recipient = @Recipient AND Channel = @Channel AND [Read] IS NULL ";
+
+            if (isContentQuery)
+                sql += "AND Content LIKE '%status\":7%' ";
+
+            sql += "ORDER BY Saved DESC";
+
+            return await _databaseExecutor.ExecuteAsync(async () =>
+            {
+                var entries = new List<(int, string)>();
+
+                var command = _databaseExecutor.CreateCommand();
+                command.CommandText = sql;
+                command.CommandType = CommandType.Text;
+
+                var recipient = command.CreateParameter();
+                recipient.ParameterName = "@Recipient";
+                recipient.DbType = DbType.String;
+                recipient.Value = userName;
+                command.Parameters.Add(recipient);
+
+                var channel = command.CreateParameter();
+                channel.ParameterName = "@Channel";
+                channel.DbType = DbType.String;
+                channel.Value = isContentQuery ? ContentApprovalChannel : ChangeApprovalChannel;
+                command.Parameters.Add(channel);
+
+                await using var reader = await command.ExecuteReaderAsync().ConfigureAwait(false);
+                while (await reader.ReadAsync().ConfigureAwait(false))
+                {
+                    entries.Add((Convert.ToInt32(reader["pkID"]), Convert.ToString(reader["Content"]) ?? string.Empty));
+                }
+
+                return entries;
+            }).ConfigureAwait(false);
         }
     }
 }

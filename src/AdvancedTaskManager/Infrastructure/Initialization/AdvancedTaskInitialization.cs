@@ -5,6 +5,7 @@ using EPiServer.Core;
 using EPiServer.DataAbstraction;
 using EPiServer.Framework;
 using EPiServer.Framework.Initialization;
+using EPiServer.Logging;
 using EPiServer.ServiceLocation;
 using Microsoft.Extensions.Options;
 
@@ -15,139 +16,117 @@ namespace AdvancedTaskManager.Infrastructure.Initialization
     public class AdvancedTaskInitialization : IInitializableModule
     {
         private const string ContentApprovalDeadlinePropertyName = "ATM_ContentApprovalDeadline";
+        private const string PropertyHelpText = "Content approval deadline property for Advanced Task Manager";
+        private const string PropertyEditCaption = "Content approval deadline";
+        private const int PropertyFieldOrder = 100;
 
-        private static readonly object Lock = new();
+        private static readonly ILogger Logger = LogManager.GetLogger(typeof(AdvancedTaskInitialization));
 
         public void Initialize(InitializationEngine context)
         {
-            var configuration = ServiceLocator.Current.GetInstance<IOptions<AdvancedTaskManagerOptions>>();
-            var deleteContentApprovalDeadlineProperty = configuration.Value.DeleteContentApprovalDeadlineProperty;
-
-            if (deleteContentApprovalDeadlineProperty)
-            {
-                DeleteMappingProperties();
-            }
-            else
-            {
-                var addContentApprovalDeadlineProperty = configuration.Value.AddContentApprovalDeadlineProperty;
-                SetupMappingProperties(addContentApprovalDeadlineProperty);
-            }
-        }
-
-        private void SetupMappingProperties(bool addContentApprovalDeadlineProperty)
-        {
-            var contentTypeRepository = ServiceLocator.Current.GetInstance<IContentTypeRepository>();
-            foreach (var contentType in contentTypeRepository.List().Where(x => x.IsAvailable))
-                CreateUpdatePropertyDefinition(
-                    contentType,
-                    ContentApprovalDeadlinePropertyName,
-                    "Content approval deadline property for Advanced Task Manager",
-                    "Content approval deadline",
-                    typeof(PropertyDate),
-                    SystemTabNames.Settings, 100,
-                    addContentApprovalDeadlineProperty);
-        }
-
-        private void DeleteMappingProperties()
-        {
-            var contentTypeRepository = ServiceLocator.Current.GetInstance<IContentTypeRepository>();
-            foreach (var contentType in contentTypeRepository.List().Where(x => x.IsAvailable))
-                DeletePropertyDefinition(contentType, ContentApprovalDeadlinePropertyName);
-        }
-
-        private void CreateUpdatePropertyDefinition(
-            ContentType contentType,
-            string propertyDefinitionName,
-            string helperText,
-            string editCaption,
-            Type propertyDefinitionType,
-            string tabName,
-            int? propertyOrder,
-            bool addContentApprovalDeadlineProperty)
-        {
+            var configuration = ServiceLocator.Current.GetInstance<IOptions<AdvancedTaskManagerOptions>>().Value;
             var contentTypeRepository = ServiceLocator.Current.GetInstance<IContentTypeRepository>();
             var tabDefinitionRepository = ServiceLocator.Current.GetInstance<ITabDefinitionRepository>();
             var propertyDefinitionTypeRepository = ServiceLocator.Current.GetInstance<IPropertyDefinitionTypeRepository>();
 
-            var writableContentType = contentType.CreateWritableClone() as ContentType;
-            if (writableContentType == null) return;
-
-            var existingPropDef = writableContentType.PropertyDefinitions
-                .FirstOrDefault(x => x.Name.Equals(propertyDefinitionName, StringComparison.OrdinalIgnoreCase));
-
-            if (existingPropDef == null)
+            foreach (var contentType in contentTypeRepository.List().Where(x => x.IsAvailable))
             {
-                if (!addContentApprovalDeadlineProperty) return;
-
-                var newPropDef = new PropertyDefinition
+                try
                 {
-                    ContentTypeID = writableContentType.ID,
+                    if (configuration.DeleteContentApprovalDeadlineProperty)
+                        DeletePropertyDefinition(contentTypeRepository, contentType);
+                    else
+                        CreateUpdatePropertyDefinition(
+                            contentTypeRepository,
+                            tabDefinitionRepository,
+                            propertyDefinitionTypeRepository,
+                            contentType,
+                            configuration.AddContentApprovalDeadlineProperty);
+                }
+                catch (Exception ex)
+                {
+                    // One misbehaving content type must not stop the site from starting.
+                    Logger.Error($"ATM - Could not update the content approval deadline property for content type '{contentType.Name}'", ex);
+                }
+            }
+        }
+
+        private static PropertyDefinition? FindDefinition(ContentType contentType)
+        {
+            return contentType.PropertyDefinitions
+                .FirstOrDefault(x => x.Name.Equals(ContentApprovalDeadlinePropertyName, StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static void CreateUpdatePropertyDefinition(
+            IContentTypeRepository contentTypeRepository,
+            ITabDefinitionRepository tabDefinitionRepository,
+            IPropertyDefinitionTypeRepository propertyDefinitionTypeRepository,
+            ContentType contentType,
+            bool addProperty)
+        {
+            var existing = FindDefinition(contentType);
+
+            if (existing == null)
+            {
+                if (!addProperty) return;
+
+                var writable = contentType.CreateWritableClone() as ContentType;
+                if (writable == null) return;
+
+                writable.PropertyDefinitions.Add(new PropertyDefinition
+                {
+                    ContentTypeID = writable.ID,
                     DisplayEditUI = true,
                     DefaultValueType = DefaultValueType.None,
-                    Name = propertyDefinitionName,
-                    EditCaption = editCaption,
-                    HelpText = helperText,
-                    Type = propertyDefinitionTypeRepository.Load(propertyDefinitionType)
-                };
+                    Name = ContentApprovalDeadlinePropertyName,
+                    EditCaption = PropertyEditCaption,
+                    HelpText = PropertyHelpText,
+                    FieldOrder = PropertyFieldOrder,
+                    Type = propertyDefinitionTypeRepository.Load(typeof(PropertyDate)),
+                    Tab = tabDefinitionRepository.Load(SystemTabNames.Settings)
+                });
 
-                if (!string.IsNullOrEmpty(tabName))
-                {
-                    lock (Lock)
-                    {
-                        newPropDef.Tab = tabDefinitionRepository.Load(tabName);
-                    }
-                }
-
-                if (propertyOrder.HasValue)
-                    newPropDef.FieldOrder = propertyOrder.Value;
-
-                writableContentType.PropertyDefinitions.Add(newPropDef);
+                contentTypeRepository.Save(writable);
+                return;
             }
-            else
-            {
-                existingPropDef.DisplayEditUI = addContentApprovalDeadlineProperty;
 
-                if (!string.IsNullOrEmpty(editCaption))
-                    existingPropDef.EditCaption = editCaption;
+            // Only touch (and save) the content type when something actually differs.
+            var upToDate = existing.DisplayEditUI == addProperty
+                           && existing.EditCaption == PropertyEditCaption
+                           && existing.HelpText == PropertyHelpText
+                           && existing.FieldOrder == PropertyFieldOrder
+                           && string.Equals(existing.Tab?.Name, SystemTabNames.Settings, StringComparison.OrdinalIgnoreCase);
 
-                if (!string.IsNullOrEmpty(helperText))
-                    existingPropDef.HelpText = helperText;
+            if (upToDate) return;
 
-                if (propertyOrder.HasValue)
-                    existingPropDef.FieldOrder = propertyOrder.Value;
+            var writableContentType = contentType.CreateWritableClone() as ContentType;
+            var definition = writableContentType == null ? null : FindDefinition(writableContentType);
+            if (writableContentType == null || definition == null) return;
 
-                if (!string.IsNullOrEmpty(tabName))
-                {
-                    lock (Lock)
-                    {
-                        existingPropDef.Tab = tabDefinitionRepository.Load(tabName);
-                    }
-                }
-            }
+            definition.DisplayEditUI = addProperty;
+            definition.EditCaption = PropertyEditCaption;
+            definition.HelpText = PropertyHelpText;
+            definition.FieldOrder = PropertyFieldOrder;
+            definition.Tab = tabDefinitionRepository.Load(SystemTabNames.Settings);
 
             contentTypeRepository.Save(writableContentType);
         }
 
-        private void DeletePropertyDefinition(ContentType contentType, string propertyDefinitionName)
+        private static void DeletePropertyDefinition(IContentTypeRepository contentTypeRepository, ContentType contentType)
         {
-            var contentTypeRepository = ServiceLocator.Current.GetInstance<IContentTypeRepository>();
+            if (FindDefinition(contentType) == null) return;
 
-            var writableContentType = contentType.CreateWritableClone() as ContentType;
-            if (writableContentType == null) return;
+            var writable = contentType.CreateWritableClone() as ContentType;
+            var definition = writable == null ? null : FindDefinition(writable);
+            if (writable == null || definition == null) return;
 
-            var propDef = writableContentType.PropertyDefinitions
-                .FirstOrDefault(x => x.Name.Equals(propertyDefinitionName, StringComparison.OrdinalIgnoreCase));
-
-            if (propDef != null)
-            {
-                writableContentType.PropertyDefinitions.Remove(propDef);
-                contentTypeRepository.Save(writableContentType);
-            }
+            writable.PropertyDefinitions.Remove(definition);
+            contentTypeRepository.Save(writable);
         }
 
         public void Uninitialize(InitializationEngine context)
         {
-            //Required
+            // Nothing to clean up.
         }
     }
 }

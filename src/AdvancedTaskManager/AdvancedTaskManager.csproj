@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk.Razor">
+<Project Sdk="Microsoft.NET.Sdk.Razor">
   <PropertyGroup>
 	<TargetFramework>net10.0</TargetFramework>
 	<AddRazorSupportForMvc>true</AddRazorSupportForMvc>
@@ -11,7 +11,6 @@
 	<PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
 	<PackageProjectUrl>https://github.com/adnanzameer/optimizely-advancedtaskmanager</PackageProjectUrl>
 	<PackageIcon>icon.png</PackageIcon>
-	<iconUrl>https://github.com/adnanzameer/optimizely-advancedtaskmanager/tree/master/src/AdvancedTaskManager/icon.png</iconUrl>
 	<PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
 	<Description>Administration of Awaiting Review Tasks of Content Approval and Change Approval</Description>
 	<PackageReleaseNotes>https://github.com/adnanzameer/optimizely-advancedtaskmanager/blob/master/CHANGELOG.md</PackageReleaseNotes>
@@ -29,7 +28,6 @@
 	<PackageReference Include="EPiServer.CMS.UI.Core" Version="13.0.0" />
 	<PackageReference Include="EPiServer.Framework" Version="13.0.0" />
 	<PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
-	<PackageReference Include="X.PagedList" Version="10.5.9" />
   </ItemGroup>
 
   <ItemGroup>
