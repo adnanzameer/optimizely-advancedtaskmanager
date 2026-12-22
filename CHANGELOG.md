@@ -32,7 +32,7 @@ All notable changes to this project will be documented in this file.
 - **Breaking default:** `DeleteChangeApprovalTasks` now defaults to `false`. Opening the Change Approval page no longer aborts tasks (a GET request must not change data). Cleanup is an explicit administrator-only `POST` (see the README).
 - The site filter now uses the CMS 13 application name instead of a site GUID, and uses `IApplicationRepository` / `IApplicationResolver` instead of the obsolete site definition APIs. Bookmarked `siteId` values from 4.1.0 need updating.
 - Nullable reference types are enforced for the feature code; the ported change approval files opt out explicitly.
-- Updated the EPiServer packages from 13.0.0 to 13.8.0, which also removes the indirect ImageSharp, System.Security.Cryptography.Pkcs and MailKit vulnerability warnings. `Microsoft.Bcl.Cryptography` is pinned to a patched version for the same reason.
+- The add-on keeps referencing the base CMS 13 packages (13.0.0), so it stays compatible with every CMS 13 release. The vulnerability warnings for ImageSharp, System.Security.Cryptography.Pkcs and MailKit come from those EPiServer packages; sites fix them by updating their own EPiServer packages.
 - `IUIHelper.GetDisplayNameForUser` and the approval command mapper are now async (no more blocking on async calls). The `GetEditUrl` extensions take an `IModuleResourceResolver` instead of using the service locator, and the unneeded lock around the dynamic data store reads is gone.
 - Removed the unused `X.PagedList` dependency and the deprecated `iconUrl`.
 - `IUIHelper` gained `HasAccess`, `CanUserApprove`, `GetDisplayNamesAsync` and `CurrentUserName`, and lost the unused `GetUserRoles`. `INotificationHandler` gained `ApplyUnreadState`.
