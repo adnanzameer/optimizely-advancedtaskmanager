@@ -1,4 +1,7 @@
-﻿using System;
+// Ported change approval code: 'not found' is expressed as null throughout.
+// Nullable reference types are intentionally not enforced in this file.
+#nullable disable
+using System;
 using AdvancedTaskManager.Infrastructure.Helpers;
 using EPiServer.Approvals;
 using EPiServer.Core;
@@ -7,7 +10,7 @@ namespace AdvancedTaskManager.Infrastructure.Cms.ChangeApproval
 {
     public class ChangeApproval : Approval
     {
-        private ContentReference _contentLink;
+        private ContentReference _contentLink = ContentReference.EmptyReference;
 
         public override Uri Reference => ChangeApprovalReferenceHelper.GetUri(_contentLink, false);
 

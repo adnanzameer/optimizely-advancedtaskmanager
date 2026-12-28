@@ -2,9 +2,9 @@ name: .NET
 
 on:
   push:
-    branches: [ "develop", "feature/**" ]
+    branches: [ "master", "develop", "feature/**", "fix/**" ]
   pull_request:
-    branches: [ "main", "develop" ]
+    branches: [ "master", "develop" ]
 
 jobs:
   build:
@@ -12,14 +12,14 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v4
     - name: Setup .NET
-      uses: actions/setup-dotnet@v2
+      uses: actions/setup-dotnet@v4
       with:
-        dotnet-version: 6.0.x
+        dotnet-version: 10.0.x
     - name: Restore dependencies
-      run: dotnet restore AdvancedTaskManager.sln
+      run: dotnet restore tests/AdvancedTaskManager.Tests/AdvancedTaskManager.Tests.csproj
     - name: Build
-      run: dotnet build AdvancedTaskManager.sln --no-restore
+      run: dotnet build tests/AdvancedTaskManager.Tests/AdvancedTaskManager.Tests.csproj --no-restore -p:GeneratePackageOnBuild=false
     - name: Test
-      run: dotnet test z --no-build --verbosity normal
+      run: dotnet test tests/AdvancedTaskManager.Tests/AdvancedTaskManager.Tests.csproj --no-build --verbosity normal

@@ -37,11 +37,12 @@ public void ConfigureServices(IServiceCollection services)
     
     services.AddAdvancedTaskManager(o =>
     {
-        o.DeleteChangeApprovalTasks = true; //Default true
+        o.DeleteChangeApprovalTasks = true; //Default false. Enables the admin-only cleanup of orphaned change approval tasks (see below)
         o.PageSize = 10; //Default 30
         o.AddContentApprovalDeadlineProperty = true; //Default false
         o.DeleteContentApprovalDeadlineProperty = true; //Default false
         o.WarningDays = 4; //Default 4;
+        o.ApproveAccess = ApproveAccessRequirement.Administer; //Default None (as in earlier versions: no check). Access a non-administrator needs to force approve: None, Administer (recommended), Publish or Edit (see Who Can Approve)
         o.DateTimeFormat = "yyyy-MM-dd HH:mm"; //Default "yyyy-MM-dd HH:mm";
         o.DateTimeFormatUserFriendly = "MMM dd, yyyy, h:mm:ss tt"; //Default "MMM dd, yyyy, h:mm:ss tt";
     });
@@ -58,15 +59,14 @@ In addition, the configuration can be read from the `appsettings.json`:
 
 ```Json
 "AdvancedTaskManager": {
-    "PageSize":  40, 
-    "WarningDays": 6
-    "DeleteChangeApprovalTasks": true,
     "PageSize": 10,
+    "WarningDays": 4,
+    "DeleteChangeApprovalTasks": false,
+    "ApproveAccess": "Administer",
     "AddContentApprovalDeadlineProperty": true,
     "DeleteContentApprovalDeadlineProperty": true,
-    "WarningDays": 4,
     "DateTimeFormat": "yyyy-MM-dd HH:mm",
-    "DateTimeFormatUserFriendly": "MMM dd, yyyy, h:mm:ss tt""
+    "DateTimeFormatUserFriendly": "MMM dd, yyyy, h:mm:ss tt"
 }
 ```
 
@@ -77,33 +77,48 @@ The settings specified in the `appsettings.json` file will take precedence over 
 
 This solution incorporates an implementation of the `IMenuProvider`, guaranteeing the inclusion of the Advanced Task Manager administration pages in the CMS Admin menu titled `Adv. Task Manager.` No additional action is required, as Optimizely CMS will automatically scan and activate all instances of the `IMenuProvider`.
 
-### Restricting Access to the Admin UI
+### Authentication: with or without Opti ID
 
-By default, access to the Admin UI is limited to users with the `Administrators` role. The solution enhances this by granting access to the `Adv. Task Manager menu` for specific roles, including `CmsAdmins`, `Administrator`, `WebAdmins`, `WebEditors`, and `CMSEditors`. You have the flexibility to configure your authorization policy when registering the AdvancedTaskManager handler.
+The add-on works with [Opti ID](https://docs.optimizely.com/opti-id/docs/configure-opti-id-for-cms-13), with ASP.NET Identity, and with mixed setups (Opti ID for editors, ASP.NET Identity for site visitors). No add-on specific configuration is needed in any of them.
 
-Example:
+**Who can open the add-on**
+
+Access follows the roles CMS itself uses for the edit and admin UI, `EditRoles` and `AdminRoles` in `CmsPolicyOptions` (by default the virtual roles `CmsEditors` and `CmsAdmins`). The legacy groups `WebEditors`, `WebAdmins` and `Administrators` are also accepted.
+
+| Setup | Editors (can open the add-on) | Administrators (admin-only features) |
+|---|---|---|
+| Opti ID | `Content Editors`, `Content Admins` (mapped by Opti ID to `CmsEditors` / `CmsAdmins`) | `Content Admins` |
+| ASP.NET Identity | Groups mapped to `CmsEditors` / `CmsAdmins`, plus `WebEditors`, `WebAdmins`, `Administrators` | Groups mapped to `CmsAdmins`, plus `WebAdmins`, `Administrators` |
+
+If you changed `EditRoles` or `AdminRoles` (for example in `appsettings.json` under `EPiServer:Cms`), the add-on uses your values. Administrators can approve any task and see the cleanup of orphaned change approval tasks. By default there is no extra check for non-administrators; set `ApproveAccess` to `Administer` to require **Administer** access to the content to force approve it (see [Who Can Approve](#who-can-approve)).
+
+**Where it lives**
+
+The add-on is a protected module, so open it from the **Adv. Task Manager** menu instead of bookmarking a fixed URL. Its address follows the protected modules root path, which Opti ID changes:
+
+- Without Opti ID: `/Optimizely/AdvancedTaskManager/...`
+- With Opti ID: `/ui/AdvancedTaskManager/...`
+
+Opti ID automatically authenticates every request under the protected modules path, so you do not need `OptimizelyIdentityOptions.AdditionalPaths` or `AddAuthenticationSchemes(...)` for the add-on. If an older setup added `policy.AddAuthenticationSchemes(OptimizelyIdentityDefaults.SchemeName)`, you can remove it; it does no harm.
+
+**Things to check with Opti ID**
+
+- **Synchronize users and roles.** Use the **User Synchronization** tool in Settings. CMS needs the synchronized users and roles for approval reviewers and access rights, and the add-on uses them to show display names instead of e-mail addresses in the *Started by* column.
+- **Mixed mode (ASP.NET Identity for visitors, Opti ID for editors).** Follow [Use Opti ID with a separate site-visitor authentication scheme](https://docs.optimizely.com/cms-13/docs/use-opti-id-with-separate-visitor-authentication). Register `AddCmsAspNetIdentity<TUser>()` before `AddOptimizelyIdentity()`, remove your own `CmsEditors` / `CmsAdmins` mappings, and combine the `SecurityEntityProvider`s so CMS can resolve Opti ID reviewers' roles. The [sandbox](#sandbox-app) shows a working example.
+- **Expired sign-in.** If the sign-in expires while the page is open, actions show *"Your sign-in has expired. Reload the page to sign in again."* instead of failing silently. This works for both Opti ID and cookie authentication.
+
+**Custom access policy**
+
+To limit the add-on to specific roles, pass your own policy. It replaces the default:
 
 ```C#
 services.AddAdvancedTaskManager(o => { },
     policy =>
     {
-        policy.RequireRole("MyRole");
+        // For example: administrators only (Content Admins in Opti ID)
+        policy.RequireRole(Roles.CmsAdmins);
     });
 ```
-
-### Enabling Optimizely Opti ID Authentication
-
-To integrate Optimizely Opti ID for authentication within your Optimizely CMS and other Optimizely One applications, it's necessary to define the `configurePolicy` for this module during your application startup. This involves a straightforward step of incorporating `policy.AddAuthenticationSchemes(OptimizelyIdentityDefaults.SchemeName);` into the `configurePolicy`, as illustrated in the example below.
-
-```C#
-services.AddAdvancedTaskManager(o => { },
-    policy =>
-    {
-        policy.RequireRole("MyRole");
-        policy.AddAuthenticationSchemes(OptimizelyIdentityDefaults.SchemeName);
-    });
-```
-
  ## Overview
 Presently, the User notifications and Tasks (Awaiting Review) are disjointed, offering only fundamental information and limited control to the editors.
 
@@ -184,7 +199,27 @@ The tool prompts the editor to approve the entire Content Approval Sequence for 
 ![Approve entire approval sequence](assets/docsimages/content-approval-approve.png)
 
 ![Approve entire model](assets/docsimages/content-approval-model.png)
- 
+### Who Can Approve
+
+Approving here is a **force approve** of the whole approval sequence, which skips the normal review steps. Who may do it is controlled by the `ApproveAccess` option:
+
+| `ApproveAccess` | Who can approve |
+|---|---|
+| `None` (default) | Anyone who can open the add-on, as in earlier versions. No check per content item. |
+| `Administer` (recommended) | Administrators, and users with **Administer** access to the content. This is the same rule as the built-in approval UI. |
+| `Publish` | Administrators, and users with **Publish** access to the content. |
+| `Edit` | Administrators, and users with **Edit** access to the content. |
+
+Administrators (`CmsAdmins`, `WebAdmins`, `Administrators`) can always approve. With `None` there is no restriction, so any editor who can open the add-on can approve any task, also ones they cannot see. If your approval process matters, set `ApproveAccess` to `Administer`.
+
+Items you cannot approve are skipped and listed in a message after the action (for example "You need Administer access to approve 'Alloy Plan'"), together with any item that was approved but could not be published.
+
+```Json
+"AdvancedTaskManager": {
+    "ApproveAccess": "Administer"
+}
+```
+
 ### Publish Content After Approval
 
 If the editor possesses publishing rights for content approval, the option to `Publish selected content after approval` will be enabled, allowing the editor to publish the content post-approval.
@@ -199,7 +234,7 @@ If the editor holds publishing rights for only some of the content after approvi
 
 ### Scheduled Publishing
 
-When the **Publish selected content after approval** option is checked, an additional **Schedule publishing for a specific date and time** checkbox becomes available. Enabling it reveals a date/time picker. The selected datetime is sent alongside the approval request; Optimizely schedules the publish by setting `IVersionable.StartPublish` to the chosen time, so the content goes live automatically at that moment rather than immediately.
+When the **Publish selected content after approval** option is checked, an additional **Schedule publishing for a specific date and time** checkbox becomes available. Enabling it reveals a date/time picker. The selected datetime is sent alongside the approval request; The date is sent as a UTC instant, the version is saved with `SaveAction.Schedule` and `StartPublish` set to that time, so the currently published version stays online and the new version goes live automatically at that moment.
 
 ![Schedule](assets/docsimages/schedule.png)
 
@@ -313,6 +348,10 @@ The tool gives editors an option to sort through all the tasks with status Await
 
 ![Sort](assets/docsimages/sort.png)
 
+### Cleaning up orphaned change approval tasks
+
+If the `EPiServer.ChangeApproval` package is removed, its in-review tasks stay behind. Opening the Change Approval page never changes anything. To abort those tasks, set `DeleteChangeApprovalTasks` to `true` and, as an administrator, use the **Abort leftover change approval tasks** button on the Content Approval page. It is shown only when the package is missing. The button sends an antiforgery-protected `POST` to `<module url>/AdvancedTask/CleanupChangeApprovalTasks`, where `<module url>` is `/Optimizely/AdvancedTaskManager` without Opti ID and `/ui/AdvancedTaskManager` with it. The call is refused while the package is installed.
+
 ## Information for Change Approval Tasks *(CMS 12 only)*
 
 > **Note:** The `EPiServer.ChangeApproval` package is not compatible with CMS 13. The Change Approval tab is unavailable until Optimizely publishes a CMS 13-compatible version. For full Change Approval support use the [CMS 12 branch](https://github.com/adnanzameer/optimizely-advancedtaskmanager/tree/CMS12).
@@ -339,6 +378,25 @@ There are four types of Change approval tasks:
 
 # Sandbox App
 The sandbox application serves as a testing polygon for evaluating new features and addressing bug fixes in the package.
+
+The sandbox runs on a LocalDB database (`sandbox/Alloy/App_Data/Alloy.mdf`) that is part of the repository, so it works right after cloning. Changes you make while testing (approving, publishing) change this file; reset it with `git checkout -- sandbox/Alloy/App_Data`.
+
+## Running with or without Opti ID
+
+By default the sandbox signs editors in with ASP.NET Identity, using the accounts below.
+
+To try it with Opti ID, add the credentials for your CMS instance from the Opti ID Admin Center to [user secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets), so they are never committed:
+
+```
+cd sandbox/Alloy
+dotnet user-secrets set "EPiServer:Cms:OptimizelyIdentity:InstanceId" "<instance id>"
+dotnet user-secrets set "EPiServer:Cms:OptimizelyIdentity:ClientId" "<client id>"
+dotnet user-secrets set "EPiServer:Cms:OptimizelyIdentity:ClientSecret" "<client secret>"
+```
+
+When `ClientId` has a value, the sandbox starts in mixed mode. Editors sign in with Opti ID (the CMS UI moves to `/ui/cms`), site visitors keep ASP.NET Identity, and the local `CmsEditors` / `CmsAdmins` mappings are switched off. Your Opti ID user needs the `Content Editors` or `Content Admins` role for the instance. Run **User Synchronization** in Settings once after signing in. To go back, run `dotnet user-secrets clear`.
+
+## ASP.NET Identity accounts
 
 **ADMIN**
 

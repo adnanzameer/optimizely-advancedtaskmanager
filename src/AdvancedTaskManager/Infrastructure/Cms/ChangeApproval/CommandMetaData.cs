@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using EPiServer.Core;
 using EPiServer.Data;
 using EPiServer.Data.Dynamic;
@@ -10,18 +10,18 @@ namespace AdvancedTaskManager.Infrastructure.Cms.ChangeApproval
     {
         private bool _isReadOnly;
 
-        public Identity Id { get; set; }
+        public Identity Id { get; set; } = null!;
 
         [EPiServerDataIndex]
         public int ApprovalId { get; set; }
 
-        public string Type { get; set; }
+        public string Type { get; set; } = string.Empty;
 
         [EPiServerDataIndex]
         public Guid CommandId { get; set; }
 
         [EPiServerDataIndex]
-        public ContentReference AppliedOnContent { get; set; }
+        public ContentReference AppliedOnContent { get; set; } = ContentReference.EmptyReference;
 
         public ChangeTaskApprovalStatus CommandStatus { get; set; }
 

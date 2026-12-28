@@ -1,14 +1,19 @@
-﻿using System;
+// Ported change approval code: 'not found' is expressed as null throughout.
+// Nullable reference types are intentionally not enforced in this file.
+#nullable disable
+using System;
 using System.Linq;
 using System.Linq.Expressions;
-using EPiServer.ServiceLocation;
 
 namespace AdvancedTaskManager.Infrastructure.Cms.ChangeApproval
 {
-    [ServiceConfiguration(ServiceType = typeof(ICommandMetaDataRepository))]
+    /// <summary>
+    /// Reads and writes change approval command metadata. The dynamic data store is thread safe,
+    /// so no additional locking is needed.
+    /// </summary>
     public class DefaultCommandMetaDataRepository : ICommandMetaDataRepository
     {
-        private static readonly object Lock = new();
+        private const string StoreName = "EPiServer.ChangeApproval.Core.Internal.CommandMetaData";
         private readonly ChangeApprovalDynamicDataStoreFactory _changeApprovalDynamicDataStoreFactory;
 
         public DefaultCommandMetaDataRepository(
@@ -19,39 +24,30 @@ namespace AdvancedTaskManager.Infrastructure.Cms.ChangeApproval
 
         public CommandMetaData GetByApprovalId(int approvalId)
         {
-            var store = _changeApprovalDynamicDataStoreFactory.GetStore("EPiServer.ChangeApproval.Core.Internal.CommandMetaData");
-
+            var store = _changeApprovalDynamicDataStoreFactory.GetStore(StoreName);
             if (store == null)
                 return null;
-            lock (Lock)
-            {
-                return store.Items<CommandMetaData>().SingleOrDefault((Expression<Func<CommandMetaData, bool>>)(command => command.ApprovalId == approvalId));
-            }
+
+            return store.Items<CommandMetaData>().SingleOrDefault((Expression<Func<CommandMetaData, bool>>)(command => command.ApprovalId == approvalId));
         }
 
         public CommandMetaData GetByCommandId(Guid commandId)
         {
-            var store = _changeApprovalDynamicDataStoreFactory.GetStore("EPiServer.ChangeApproval.Core.Internal.CommandMetaData");
+            var store = _changeApprovalDynamicDataStoreFactory.GetStore(StoreName);
             if (store == null)
                 return null;
-            lock (Lock)
-            {
-                var commandMetaData = store.Items<CommandMetaData>().SingleOrDefault((Expression<Func<CommandMetaData, bool>>)(command => command.CommandId == commandId));
-                return commandMetaData;
-            }
-        }
 
+            return store.Items<CommandMetaData>().SingleOrDefault((Expression<Func<CommandMetaData, bool>>)(command => command.CommandId == commandId));
+        }
 
         public Guid Save(CommandMetaData commandMetaData)
         {
-            var store = _changeApprovalDynamicDataStoreFactory.GetStore("EPiServer.ChangeApproval.Core.Internal.CommandMetaData");
+            var store = _changeApprovalDynamicDataStoreFactory.GetStore(StoreName);
             if (store == null)
                 return Guid.Empty;
-            lock (Lock)
-            {
-                var identity = store.Save(commandMetaData);
-                return identity == null ? Guid.Empty : identity.ExternalId;
-            }
+
+            var identity = store.Save(commandMetaData);
+            return identity == null ? Guid.Empty : identity.ExternalId;
         }
     }
 }

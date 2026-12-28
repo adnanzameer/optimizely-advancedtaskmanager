@@ -259,3 +259,6 @@ __pycache__/
 /Package
 **/*.txt
 
+
+# AI tooling
+.claude/

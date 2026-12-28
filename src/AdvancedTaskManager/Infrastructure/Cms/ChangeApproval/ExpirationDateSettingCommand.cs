@@ -1,4 +1,7 @@
-﻿using System;
+// Ported change approval code: 'not found' is expressed as null throughout.
+// Nullable reference types are intentionally not enforced in this file.
+#nullable disable
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using EPiServer;
@@ -14,7 +17,7 @@ namespace AdvancedTaskManager.Infrastructure.Cms.ChangeApproval
     public class ExpirationDateSettingCommand : ApprovalCommandBase, ICultureSpecificApprovalCommand
     {
         private Injected<IContentLoader> _contentLoader;
-        public string AppliedOnLanguageBranch { get; set; }
+        public string AppliedOnLanguageBranch { get; set; } = string.Empty;
 
         private static readonly ILogger Logger = LogManager.GetLogger(typeof(ExpirationDateSettingCommand));
         public override bool IsValid()

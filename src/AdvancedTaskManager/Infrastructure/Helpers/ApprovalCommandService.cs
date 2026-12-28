@@ -1,4 +1,7 @@
-﻿using System;
+// Ported change approval code: 'not found' is expressed as null throughout.
+// Nullable reference types are intentionally not enforced in this file.
+#nullable disable
+using System;
 using AdvancedTaskManager.Infrastructure.Cms.ChangeApproval;
 
 namespace AdvancedTaskManager.Infrastructure.Helpers

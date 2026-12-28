@@ -4,6 +4,8 @@
 	<Nullable>enable</Nullable>
 	<ImplicitUsings>enable</ImplicitUsings>
 	<RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>
+	<!-- Opti ID credentials for local testing: dotnet user-secrets set "EPiServer:Cms:OptimizelyIdentity:ClientId" "..." -->
+	<UserSecretsId>advancedtaskmanager-alloy-sandbox</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>
@@ -15,21 +17,23 @@
 
   <ItemGroup>
 
-	<PackageReference Include="EPiServer.CMS" Version="13.0.0" />
-	<PackageReference Include="EPiServer.CMS.AspNetCore" Version="13.0.0" />
-	<PackageReference Include="EPiServer.CMS.AspNetCore.HtmlHelpers" Version="13.0.0" />
-	<PackageReference Include="EPiServer.CMS.AspNetCore.Mvc" Version="13.0.0" />
-	<PackageReference Include="EPiServer.CMS.AspNetCore.Routing" Version="13.0.0" />
-	<PackageReference Include="EPiServer.CMS.AspNetCore.Templating" Version="13.0.0" />
-	<PackageReference Include="EPiServer.CMS.Core" Version="13.0.0" />
-	<PackageReference Include="EPiServer.CMS.UI" Version="13.0.0" />
-	<PackageReference Include="EPiServer.CMS.UI.Admin" Version="13.0.0" />
-	<PackageReference Include="EPiServer.CMS.UI.AspNetIdentity" Version="13.0.0" />
-	<PackageReference Include="EPiServer.CMS.UI.Core" Version="13.0.0" />
-	<PackageReference Include="EPiServer.CMS.UI.Settings" Version="13.0.0" />
-	<PackageReference Include="EPiServer.CMS.UI.VisitorGroups" Version="13.0.0" />
-	<PackageReference Include="EPiServer.Framework" Version="13.0.0" />
-	<PackageReference Include="EPiServer.Framework.AspNetCore" Version="13.0.0" />
+	<PackageReference Include="EPiServer.CMS" Version="13.8.0" />
+	<PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.16" />
+	<PackageReference Include="EPiServer.CMS.AspNetCore" Version="13.8.0" />
+	<PackageReference Include="EPiServer.CMS.AspNetCore.HtmlHelpers" Version="13.8.0" />
+	<PackageReference Include="EPiServer.CMS.AspNetCore.Mvc" Version="13.8.0" />
+	<PackageReference Include="EPiServer.CMS.AspNetCore.Routing" Version="13.8.0" />
+	<PackageReference Include="EPiServer.CMS.AspNetCore.Templating" Version="13.8.0" />
+	<PackageReference Include="EPiServer.CMS.Core" Version="13.8.0" />
+	<PackageReference Include="EPiServer.CMS.UI" Version="13.8.0" />
+	<PackageReference Include="EPiServer.CMS.UI.Admin" Version="13.8.0" />
+	<PackageReference Include="EPiServer.CMS.UI.AspNetIdentity" Version="13.8.0" />
+	<PackageReference Include="EPiServer.CMS.UI.Core" Version="13.8.0" />
+	<PackageReference Include="EPiServer.CMS.UI.Settings" Version="13.8.0" />
+	<PackageReference Include="EPiServer.CMS.UI.VisitorGroups" Version="13.8.0" />
+	<PackageReference Include="EPiServer.Framework" Version="13.8.0" />
+	<PackageReference Include="EPiServer.Framework.AspNetCore" Version="13.8.0" />
+	<PackageReference Include="EPiServer.OptimizelyIdentity" Version="13.8.0" />
 	<PackageReference Include="Wangkanai.Detection" Version="8.20.0" />
 
   </ItemGroup>

@@ -1,6 +1,10 @@
-﻿using System;
+// Ported change approval code: 'not found' is expressed as null throughout.
+// Nullable reference types are intentionally not enforced in this file.
+#nullable disable
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
 using System.Text;
 using AdvancedTaskManager.Features.AdvancedTask;
 using AdvancedTaskManager.Infrastructure.Helpers;
@@ -98,7 +102,8 @@ namespace AdvancedTaskManager.Infrastructure.Cms.ChangeApproval
             if (string.IsNullOrEmpty(languageCode))
                 return string.Empty;
             var languageBranch = _languageBranchRepository.Load(languageCode);
-            return languageBranch == null ? string.Empty : languageBranch.Name;
+            // The value ends up in HTML, so the name is encoded here once.
+            return languageBranch == null ? string.Empty : WebUtility.HtmlEncode(languageBranch.Name);
         }
 
         private string StringifyLanguages(IEnumerable<string> languages, string separator)

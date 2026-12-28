@@ -1,4 +1,8 @@
-﻿using System;
+// Ported change approval code: 'not found' is expressed as null throughout.
+// Nullable reference types are intentionally not enforced in this file.
+#nullable disable
+using System;
+using System.Threading.Tasks;
 using AdvancedTaskManager.Features.AdvancedTask;
 using AdvancedTaskManager.Infrastructure.Cms.ChangeApproval;
 using AdvancedTaskManager.Infrastructure.Mapper;
@@ -8,7 +12,7 @@ namespace AdvancedTaskManager.Infrastructure.Helpers
 {
     public interface IChangeTaskHelper
     {
-        ChangeTaskDetail GetData(int id);
+        Task<ChangeTaskDetail> GetDataAsync(int id);
     }
 
     public class ChangeTaskHelper : IChangeTaskHelper
@@ -31,10 +35,10 @@ namespace AdvancedTaskManager.Infrastructure.Helpers
         }
 
 
-        public ChangeTaskDetail GetData(int id)
+        public async Task<ChangeTaskDetail> GetDataAsync(int id)
         {
             var commandByApprovalId = _generalCommandService.GetCommandByApprovalId(id);
-            var taskDetails = commandByApprovalId != null ? _approvalCommandMapper.Map(commandByApprovalId, PrincipalAccessor.Current) : null;
+            var taskDetails = commandByApprovalId != null ? await _approvalCommandMapper.MapAsync(commandByApprovalId, PrincipalAccessor.Current) : null;
             if (taskDetails != null)
             {
                 var customTask = new ChangeTaskDetail();
